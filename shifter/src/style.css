@@ -1051,6 +1051,26 @@ table.k tbody th {
     transform: translateY(-6px) rotate(1.6deg) scale(1.02);
   }
 }
+/* privacy and terms links */
+.pol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.pol a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pol a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 /* sign in */
 .login {
   max-width: 384px;

@@ -103,6 +103,7 @@ function login() {
     (step
       ? '<button class="btn s" type="button" data-a="l-back" style="justify-self:center">Back</button>'
       : '<p class="sm">First time, or forgot your password? Ask an admin for the starting password.</p>') +
+    policyLinks() +
     '</form></div>';
   if (!step) setMode(me.mode || 'emp');
   if (wide()) $(step ? 'l1' : me.last ? 'lp' : 'li').focus();

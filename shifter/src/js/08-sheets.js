@@ -77,6 +77,17 @@ function confirm2(title, text, ok, go) {
   ]);
   ask.go = go;
 }
+// public policy pages, linked from sign-in and Settings
+const policyLinks = () =>
+  '<nav class="pol" aria-label="Privacy and terms">' +
+  [
+    ['privacy-policy', 'Privacy policy'],
+    ['terms', 'Terms of use'],
+    ['delete-data', 'Delete my data'],
+  ]
+    .map((x) => '<a href="https://castelmei.com/Shifter/' + x[0] + '" target="_blank" rel="noopener">' + x[1] + '</a>')
+    .join('') +
+  '</nav>';
 function settings() {
   const s = Sync.state(),
     ad = U.view === 'admin' && isAdmin(),
@@ -172,6 +183,9 @@ function settings() {
             )
             .join('') +
           '<div class="row"><button class="btn s" data-a="k-add">Add hourly task</button><button class="btn s" data-a="k-addd">Add daily task</button></div>') +
+      '<div class="sec">Privacy and terms</div><div class="card">' +
+      policyLinks() +
+      '</div>' +
       (Sync.portal
         ? '<p class="mut sm" style="margin:4px 2px 0">Version ' +
           String(Sync.portal.ver).replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5') +
