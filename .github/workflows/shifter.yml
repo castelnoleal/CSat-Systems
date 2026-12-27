@@ -1,0 +1,36 @@
+name: Release Shifter
+on:
+  push:
+    branches: [main]
+    paths: ['shifter/src/**', 'shifter/build.mjs', 'shifter/test.mjs', '.github/workflows/shifter.yml']
+  pull_request:
+    paths: ['shifter/src/**', 'shifter/build.mjs', 'shifter/test.mjs']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: shifter-${{ github.ref }}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node shifter/build.mjs
+      - name: Test in Chrome
+        run: |
+          npm install --no-save --no-package-lock --prefix shifter playwright-core@1
+          node shifter/test.mjs
+          rm -rf shifter/node_modules
+      - name: Make it live
+        if: github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shifter/live shifter/version.txt
+          git commit -m "Shifter: release $(cat shifter/version.txt)"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 4; done
+          exit 1
