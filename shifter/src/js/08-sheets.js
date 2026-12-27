@@ -82,7 +82,7 @@ const policyLinks = () =>
   '<nav class="pol" aria-label="Privacy and terms">' +
   [
     ['privacy-policy', 'Privacy policy'],
-    ['terms', 'Terms of use'],
+    ['terms', 'Terms of service'],
     ['delete-data', 'Delete my data'],
   ]
     .map((x) => '<a href="https://castelmei.com/Shifter/' + x[0] + '" target="_blank" rel="noopener">' + x[1] + '</a>')
