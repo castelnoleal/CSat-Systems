@@ -15,6 +15,7 @@ Assets, accountability and team records for operations teams, on one shared serv
 | **Accountability Forms** | Headset forms by wave, team or a hand-picked list, signed online |
 | **User Database** | Employee details, wave, coach, PCs and headsets |
 | **Custom Tabs** | Tabs built from CSatS data or uploaded files, with tables, summaries, charts, boards and forms |
+| **AttendEase: Shifter** | Weekly shifts, tasks (Attendance, Escalations, Request GC) and employee requests. Opens through its own portal file |
 
 ## How it is opened
 
@@ -31,3 +32,6 @@ Use **CSatS Editor.html** (kept outside this repository) to change names, text, 
 | `orbit/app.enc` | The CSatS app, encrypted |
 | `orbit/config.enc` | Shared-database settings, encrypted (added from Admin Access → Shared database) |
 | branch `csats-data` | Shared data written by the app, encrypted. Do not edit by hand |
+| `shifter/app.enc` | The Shifter app, encrypted |
+| `shifter/config.enc` | Shifter's shared-data settings, encrypted (added from Shifter → Settings) |
+| branch `shifter-data` | Shifter's shared data, encrypted. Do not edit by hand |
