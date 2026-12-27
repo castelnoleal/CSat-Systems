@@ -1067,6 +1067,26 @@ table.k tbody th {
     transform: translateY(-6px) rotate(1.6deg) scale(1.02);
   }
 }
+/* privacy and terms links */
+.pol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.pol a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pol a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 /* sign in */
 .login {
   max-width: 384px;
@@ -1176,6 +1196,7 @@ table.k tbody th {
 .sheet {
   background: var(--bg);
   width: 100%;
+  min-width: 0;
   max-width: 560px;
   max-height: 93dvh;
   border-radius: 3px 3px 0 0;
@@ -1213,6 +1234,10 @@ table.k tbody th {
   overflow: auto;
   padding: 4px 16px 20px;
   overscroll-behavior: contain;
+}
+.sheet .row.n > .in {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .sheet > footer {
   padding: 11px 16px calc(12px + env(safe-area-inset-bottom));
@@ -1636,6 +1661,34 @@ table.k tbody th {
   }
 }
 
+.off {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--s2);
+  box-shadow: var(--sh);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.off span {
+  flex: 1;
+}
+.ib.spin svg {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast {
+  width: max-content;
+  max-width: min(420px, 92vw);
+}
+
 </style>
 </head>
 <body class="intro-on">
@@ -1694,6 +1747,7 @@ const I = (n) =>
     chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
     find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>',
     out: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
+    sync: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4.500H15"/>',
     more: '<path d="M5 7h14M5 12h14M5 17h14"/>',
     l: '<path d="M14 6l-6 6 6 6"/>',
     r: '<path d="M10 6l6 6-6 6"/>',
@@ -1760,6 +1814,17 @@ const get = (c, k) => {
       .filter((k) => db[c][k].v)
       .map((k) => [k, db[c][k].v]);
 let undoL = [];
+// Deleting messages leaves only a blank marker (a random code), so a phone that was offline can't bring them back.
+// Sync.squash then drops the older saved versions that still held them.
+function eraseMsgs(ids) {
+  if (!isUltra()) return;
+  undoL = [];
+  me.purge = 1;
+  saveMe();
+  put(ids.map((id) => ['msgs', id, null]));
+  render();
+  toast(Sync.tok ? 'Deleted for good' : 'Deleted from this device');
+}
 function put(changes, label) {
   // [[collection, key, value|null], …]
   const was = changes.map(([c, k]) => [c, k, get(c, k)]);
@@ -2097,7 +2162,13 @@ function render() {
   const S = { main: hub, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
   const [t, sub, html, btns] = S();
   $('top').innerHTML =
-    '<div class="sp"><h1>' + t + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (btns || ib('more', 'more', 'Settings'));
+    '<div class="sp"><h1>' +
+    t +
+    '</h1>' +
+    (sub ? '<p>' + sub + '</p>' : '') +
+    '</div>' +
+    ib('sync', 'sync', 'Refresh') +
+    (btns || ib('more', 'more', 'Settings'));
   const f = document.activeElement && document.activeElement.id,
     sel = f && document.activeElement.selectionStart;
   $('main').innerHTML = html;
@@ -2153,7 +2224,8 @@ function hub() {
   return [
     (hr < 12 ? 'Good morning, ' : hr < 18 ? 'Good afternoon, ' : 'Good evening, ') + esc(p.nick),
     fD(t),
-    '<p class="hm" style="margin-bottom:14px">' +
+    offNote(1) +
+      '<p class="hm" style="margin-bottom:14px">' +
       (on.length ? '<b>' + on.length + ' on shift now:</b> ' + esc(on.map((x) => x.nick).join(', ')) : 'No one is on shift right now.') +
       '</p><div class="tiles">' +
       tile(
@@ -2205,6 +2277,26 @@ const ib = (a, i, l) => '<button class="ib" data-a="' + a + '" aria-label="' + l
     '" value="' +
     esc(U.q) +
     '" autocomplete="off"></div>';
+// shown wherever people rely on messages while this device is not sharing data
+const offNote = (ad) => {
+  if (Sync.st === 'live') return '';
+  const none = Sync.st === 'none' || !Sync.portal,
+    t = !Sync.portal
+      ? 'This is a preview. Nothing here reaches other devices.'
+      : none
+        ? ad
+          ? 'Shifter isn’t connected yet, so messages and changes from other devices can’t reach you.' +
+            (isUltra() ? '' : ' Ask an ultra admin to connect it.')
+          : 'Shifter isn’t connected yet, so messages can’t reach your admin. They go out by themselves once it is.'
+        : 'No connection right now. ' + (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
+  return (
+    '<div class="off"><span>' +
+    t +
+    '</span>' +
+    (ad && none && Sync.portal && isUltra() ? '<button class="btn s" data-a="more">Connect</button>' : '') +
+    '</div>'
+  );
+};
 const adBtns = () => ib('export', 'out', 'Save as picture or CSV') + ib('more', 'more', 'Settings');
 
 // ---- admin: schedule
@@ -2566,7 +2658,11 @@ function msgCard(id, m, ad) {
     '</b>' +
     (ad
       ? '<span class="pill ' + (KIND[m.type] || 'g') + '">' + esc(m.type) + '</span>'
-      : '<span class="pill ' + (m.st === 'new' ? 'g' : '') + '">' + (m.st === 'new' ? 'Sent' : 'Seen by admin') + '</span>') +
+      : '<span class="pill ' +
+        (m.st !== 'new' ? '' : Sync.sent(m) ? 'g' : 'r') +
+        '">' +
+        (m.st !== 'new' ? 'Seen by admin' : Sync.sent(m) ? 'Sent' : 'Not sent yet') +
+        '</span>') +
     '<span class="sp"></span><span class="mut sm">' +
     ago(m.at) +
     '</span></div><p>' +
@@ -2588,6 +2684,7 @@ function msgCard(id, m, ad) {
             (m.type === 'Sick' ? 'SL' : 'Absent') +
             ' on schedule</button>'
           : '') +
+        (isUltra() ? '<button class="btn s d" data-a="m-del" data-v="' + id + '">Delete</button>' : '') +
         '</div>'
       : '') +
     '</div>'
@@ -2600,12 +2697,14 @@ function req() {
     'Requests',
     n ? n + ' new' : 'Nothing new',
     '<div class="nar">' +
+      offNote(1) +
       (l.length
         ? l
             .slice(0, 80)
             .map((x) => msgCard(x[0], x[1], 1))
             .join('')
         : '<div class="empty">Late, absent and other messages from employees show here.</div>') +
+      (isUltra() && l.length ? '<button class="btn s d" data-a="m-wipe" style="margin-top:8px">Delete all history</button>' : '') +
       '</div>',
     '',
   ];
@@ -2636,13 +2735,17 @@ function ppl() {
       (m.at ? ' · updated ' + new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '') +
       '</p>' +
       (m.src === 'csats'
-        ? '<p class="sm">Shared with CSatS. Upload new rosters there and they show up here.</p>'
-        : '<button class="btn p" data-a="roster">Upload new roster</button>') +
-      (isUltra() && Sync.portal
+        ? '<p class="sm" style="margin-bottom:10px">Shared with CSatS. Upload a roster in either app and the latest file is used in both.</p>'
+        : '') +
+      '<button class="btn p" data-a="roster">Upload new roster</button>' +
+      (isAdmin() && Sync.portal && (Sync.tok || isUltra())
         ? '<div class="row" style="margin-top:10px">' +
           (me.csats
-            ? '<button class="btn s" data-a="cs-now">Check CSatS now</button><button class="btn s d" data-a="cs-off">Stop sharing</button>'
-            : '<button class="btn s" data-a="cs-link">Use the CSatS roster</button>') +
+            ? '<button class="btn s" data-a="cs-now">Check CSatS now</button>' +
+              (isUltra() ? '<button class="btn s d" data-a="cs-off">Stop sharing</button>' : '')
+            : '<button class="btn s" data-a="cs-link">' +
+              (m.src === 'csats' ? 'Link this device to CSatS' : 'Share roster with CSatS') +
+              '</button>') +
           '</div>'
         : '') +
       '</div></div>',
@@ -2859,7 +2962,9 @@ function call() {
   return [
     'Message admin',
     '',
-    '<div class="nar"><div class="kinds">' +
+    '<div class="nar">' +
+      offNote(0) +
+      '<div class="kinds">' +
       Object.keys(KIND)
         .map((k) => '<button data-a="kind" data-v="' + k + '"' + (U.kind === k ? ' class="on"' : '') + '>' + k + '</button>')
         .join('') +
@@ -2879,7 +2984,7 @@ function call() {
       (q ? 'Your message' : 'Reason (optional)') +
       '" aria-label="Message"></textarea><button class="btn p f" style="margin:10px 0 6px" data-a="send">Send to admin</button>' +
       (l.length
-        ? '<div class="sec">Sent</div>' +
+        ? '<div class="sec">Your messages</div>' +
           l
             .slice(0, 20)
             .map((x) => msgCard(x[0], x[1], 0))
@@ -2968,6 +3073,17 @@ function confirm2(title, text, ok, go) {
   ]);
   ask.go = go;
 }
+// public policy pages, linked from sign-in and Settings
+const policyLinks = () =>
+  '<nav class="pol" aria-label="Privacy and terms">' +
+  [
+    ['privacy-policy', 'Privacy policy'],
+    ['terms', 'Terms of service'],
+    ['delete-data', 'Delete my data'],
+  ]
+    .map((x) => '<a href="https://castelmei.com/Shifter/' + x[0] + '" target="_blank" rel="noopener">' + x[1] + '</a>')
+    .join('') +
+  '</nav>';
 function settings() {
   const s = Sync.state(),
     ad = U.view === 'admin' && isAdmin(),
@@ -3063,6 +3179,9 @@ function settings() {
             )
             .join('') +
           '<div class="row"><button class="btn s" data-a="k-add">Add hourly task</button><button class="btn s" data-a="k-addd">Add daily task</button></div>') +
+      '<div class="sec">Privacy and terms</div><div class="card">' +
+      policyLinks() +
+      '</div>' +
       (Sync.portal
         ? '<p class="mut sm" style="margin:4px 2px 0">Version ' +
           String(Sync.portal.ver).replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5') +
@@ -3433,7 +3552,7 @@ async function readXlsx(file) {
     tg[r.getAttribute('Id')] = r.getAttribute('Target');
   });
   const all = [...wb.getElementsByTagName('sheet')].map((s) => [s.getAttribute('name'), tg[s.getAttribute('r:id')]]),
-    known = all.filter((s) => /^(production|leave|training|rewave pending)$/i.test(s[0].trim())),
+    known = all.filter((s) => /^(production|leave|training|rewave pending|offboard)$/i.test(s[0].trim())),
     out = [];
   for (const [name, t] of known.length ? known : all.filter((s) => !/offboard|template|summary|footprint/i.test(s[0]))) {
     const sh = await xml(t.startsWith('/') ? t.slice(1) : 'xl/' + t);
@@ -3496,7 +3615,13 @@ function rosterRows(sheets) {
       site: /^(location|site)$/i,
       lob: /^lob$/i,
       rd: /^rest ?days?$|^rd$/i,
-    };
+      email: /^(ndr )?e-?mail$/i,
+      dept: /^department$/i,
+      wave: /^(wave|batch)$/i,
+      job: /^role$/i,
+    },
+    extra = {}, // only sent on to CSatS, see 13-csats.js
+    off = new Set();
   let skip = 0;
   sheets.forEach((s) => {
     const hi = s.rows.slice(0, 12).findIndex((r) => r.some((c) => H.name.test(c)) && r.some((c) => H.id.test(c)));
@@ -3514,6 +3639,10 @@ function rosterRows(sheets) {
         skip++;
         return;
       }
+      if (/^offboard/i.test(s.name || '')) {
+        off.add(id);
+        return;
+      }
       if (out[id]) return;
       const rd = Array.from(
           new Set(
@@ -3527,17 +3656,21 @@ function rosterRows(sheets) {
       if (g('full')) v.full = g('full');
       if (rd.length) v.rd = rd;
       out[id] = v;
+      extra[id] = [/^(production|leave|training)$/i.test(s.name || '') ? s.name.trim() : '', g('email'), g('dept'), g('wave'), g('job')];
     });
   });
-  return { out, skip };
+  return { out, skip, extra, off: Array.from(off).filter((id) => !out[id]) };
 }
 async function uploadRoster(file) {
   toast('Reading ' + file.name + '…');
   try {
-    const { out, skip } = rosterRows(/\.(csv|txt|tsv)$/i.test(file.name) ? [{ rows: csvRows(await file.text()) }] : await readXlsx(file)),
+    const { out, skip, extra, off } = rosterRows(
+        /\.(csv|txt|tsv)$/i.test(file.name) ? [{ rows: csvRows(await file.text()) }] : await readXlsx(file),
+      ),
       ids = Object.keys(out);
     if (ids.length < 1) throw Error('no names with EIDs were found');
-    const ch = [];
+    const ch = [],
+      shared = (get('meta', 'roster') || {}).src === 'csats';
     let nw = 0,
       up = 0,
       gone = 0,
@@ -3581,12 +3714,21 @@ async function uploadRoster(file) {
         ' no longer listed.' +
         (kept ? ' ' + kept + ' missing from the file stay because they have a role or schedule.' : '') +
         (skip ? ' ' + skip + ' rows without an EID were skipped.' : '') +
-        ' Roles and schedules are not touched.',
+        ' Roles and schedules are not touched.' +
+        (shared ? ' CSatS gets the same roster.' : ''),
       'Update',
       () => {
-        put(ch.concat([['meta', 'roster', { file: file.name, at: Date.now(), n: ids.length }]]));
+        const at = Date.now();
+        ch.push(['meta', 'roster', Object.assign({ file: file.name, at, n: ids.length }, shared ? { src: 'csats' } : {})]);
+        if (shared) {
+          const rows = ids.map((id) => [id, out[id].name, out[id].coach, out[id].site, out[id].lob].concat(extra[id]));
+          ch.push(['meta', 'rosterOut', { at, by: person(me.who).name, file: file.name, rows, off }]);
+        }
+        put(ch);
         render();
-        toast('Employee list updated');
+        if (!shared) toast('Employee list updated');
+        else if (!me.csats) toast('Updated here. CSatS gets it when a linked device opens Shifter.');
+        else Csats.now('Updated in Shifter and CSatS');
       },
     );
   } catch (e) {
@@ -3699,6 +3841,7 @@ function login() {
     (step
       ? '<button class="btn s" type="button" data-a="l-back" style="justify-self:center">Back</button>'
       : '<p class="sm">First time, or forgot your password? Ask an admin for the starting password.</p>') +
+    policyLinks() +
     '</form></div>';
   if (!step) setMode(me.mode || 'emp');
   if (wide()) $(step ? 'l1' : me.last ? 'lp' : 'li').focus();
@@ -3993,7 +4136,8 @@ const SND = {
   'm-ok': 'stick',
 };
 
-// CSatS: the employee list comes from the CSatS database. Read only: nothing is ever written to csats-data.
+// CSatS: both apps share one employee roster, and the latest uploaded roster file wins in both. Nothing else is shared.
+// Shifter writes to csats-data only after someone uploads a roster file here, and only roster records plus the "last uploaded" stamp.
 // The CSatS key is taken from the CSatS portal file that an ultra admin picks, and stays on that device (me.csats).
 const Csats = {
   busy: false,
@@ -4043,42 +4187,186 @@ const Csats = {
     saveMe();
     return n;
   },
+  async read(sha) {
+    const x = await Sync.api('/git/blobs/' + sha);
+    if (!x.ok) throw Error('GitHub answered ' + x.status);
+    return atob((await x.json()).content.replace(/\s/g, '')).trim();
+  },
+  async record(sha) {
+    const t = await this.read(sha);
+    return this.open(
+      Uint8Array.from(atob(t), (c) => c.charCodeAt(0)),
+      me.csats.key,
+    );
+  },
+  async some(files, f) {
+    for (let i = 0; i < files.length; i += 6) await Promise.all(files.slice(i, i + 6).map(f));
+  },
   async pull(first) {
-    // only roster files that changed are downloaded
     if (!me.csats || !Sync.tok || this.busy) return null;
     this.busy = true;
     try {
-      const r = await Sync.api('/git/trees/csats-data?recursive=1', {
-        headers: me.csats.etag && !first ? { 'If-None-Match': me.csats.etag } : {},
-      });
-      if (r.status === 304) return null;
-      if (!r.ok) throw Error('GitHub answered ' + r.status);
-      const etag = r.headers.get('etag') || '',
-        files = (await r.json()).tree.filter((f) => /^data\/roster-\d+\.txt$/.test(f.path) && me.csats.sha[f.path] !== f.sha);
-      if (first && !files.length) throw Error('CSatS has no roster yet.');
-      for (let i = 0; i < files.length; i += 6)
-        await Promise.all(
-          files.slice(i, i + 6).map(async (f) => {
-            const x = await Sync.api('/git/blobs/' + f.sha);
-            if (!x.ok) throw Error('GitHub answered ' + x.status);
-            const txt = atob((await x.json()).content.replace(/\s/g, ''));
-            me.csats.rows[f.path] = this.people(
-              await this.open(
-                Uint8Array.from(atob(txt.trim()), (c) => c.charCodeAt(0)),
-                me.csats.key,
-              ),
-            );
-            me.csats.sha[f.path] = f.sha;
-          }),
-        );
-      me.csats.etag = etag;
-      saveMe();
+      const c = me.csats,
+        r = await Sync.api('/git/trees/csats-data?recursive=1', { headers: c.etag && !first ? { 'If-None-Match': c.etag } : {} });
+      if (r.status !== 304) {
+        if (!r.ok) throw Error('GitHub answered ' + r.status);
+        const etag = r.headers.get('etag') || '',
+          files = (await r.json()).tree.filter(
+            (f) => /^data\/(roster-\d+|meta-0|settings-0)\.txt$/.test(f.path) && c.sha[f.path] !== f.sha,
+          ); // only what changed
+        if (first && !files.some((f) => f.path.includes('roster-'))) throw Error('CSatS has no roster yet.');
+        await this.some(files, async (f) => {
+          const o = await this.record(f.sha);
+          if (f.path.includes('roster-')) c.rows[f.path] = this.people(o);
+          else if (f.path.includes('meta-')) c.up = Date.parse((o.rosterUpdated || {}).v) || 0;
+          else {
+            const a = ((o.s || {}).asOf || {}).roster || {};
+            c.as = { at: Date.parse(a.at) || 0, file: a.file || '' };
+          }
+          c.sha[f.path] = f.sha;
+        });
+        c.etag = etag;
+        saveMe();
+      }
+      const out = first ? null : get('meta', 'rosterOut');
+      if (out) {
+        const newer = this.last() > out.at; // CSatS got a newer file in the meantime: that one wins
+        if (!newer) await this.push(out);
+        put([['meta', 'rosterOut', null]]);
+      } else if (r.status === 304) return null;
       const p = this.plan();
       if (!first) this.apply(p);
       return p;
     } finally {
       this.busy = false;
     }
+  },
+  last() {
+    const c = me.csats || {};
+    return Math.max(c.up || 0, (c.as || {}).at || 0);
+  },
+  async now(done) {
+    toast('Updating CSatS…');
+    try {
+      me.csats.etag = '';
+      const newer = get('meta', 'rosterOut') && this.last() > get('meta', 'rosterOut').at,
+        p = await this.pull();
+      if (get('meta', 'rosterOut')) toast('CSatS is busy. It gets the roster in a few minutes.');
+      else
+        toast(
+          newer
+            ? 'CSatS has a newer roster, so that one is used'
+            : done || (p && p.ch.length ? p.ch.length + ' people updated' : 'Already up to date'),
+        );
+      render();
+    } catch (e) {
+      toast('Saved here, but CSatS was not updated: ' + e.message + '. Shifter tries again by itself.');
+    }
+  },
+  async seal(o) {
+    const k = await crypto.subtle.importKey(
+        'raw',
+        Uint8Array.from(atob(me.csats.key), (c) => c.charCodeAt(0)),
+        'AES-GCM',
+        false,
+        ['encrypt'],
+      ),
+      z = await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
+      iv = crypto.getRandomValues(new Uint8Array(12)),
+      c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, z)),
+      b = new Uint8Array(13 + c.length);
+    b[0] = 1;
+    b.set(iv, 1);
+    b.set(c, 13);
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  },
+  // One commit, made the same way CSatS makes its own. It starts from the newest data and is refused if someone saved in between, then tries again.
+  async push(out) {
+    const api = async (p, method, body) => {
+        const r = await Sync.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+        if (!r.ok && r.status !== 422) throw Error('GitHub answered ' + r.status);
+        return r.ok ? r.json() : null;
+      },
+      fnv = (s) => {
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+        return h >>> 0;
+      },
+      STOP = 'CSatS stores its roster differently now, so nothing was written';
+    for (let n = 0; n < 6; n++) {
+      const head = (await api('/git/ref/heads/csats-data')).object.sha,
+        base = (await api('/git/commits/' + head)).tree.sha,
+        files = (await api('/git/trees/' + base + '?recursive=1')).tree,
+        sha = (id) => (files.find((f) => f.path === 'data/' + id + '.txt') || {}).sha,
+        ros = files.filter((f) => /^data\/roster-\d+\.txt$/.test(f.path)),
+        man = JSON.parse(await this.read((files.find((f) => f.path === 'data/manifest.json') || {}).sha)),
+        data = {},
+        was = {};
+      await this.some(ros, async (f) => {
+        const id = f.path.slice(5, -4);
+        data[id] = await this.record(f.sha);
+        was[id] = JSON.stringify(data[id]);
+      });
+      // make sure the layout is the one we know before changing anything
+      const all = Object.entries(data).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => [id, k, v])),
+        size = [32, 16, 64, 8, 128].find((m) => all.every(([id, k]) => id === 'roster-' + (fnv(k) % m))),
+        key = [(s) => s.toLowerCase(), (s) => s.toUpperCase(), (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '')]
+          .map((f) => (s) => f(String(s).trim()))
+          .find((f) => all.every(([, k, v]) => v && v.eid && f(v.eid) === k));
+      if (!man.v || !all.length || !size || !key) throw Error(STOP);
+      let order = Math.max(0, ...all.map((x) => +x[2]._o || 0));
+      const at = (id) => {
+        const k = key(id),
+          b = 'roster-' + (fnv(k) % size);
+        return [(data[b] = data[b] || {}), k];
+      };
+      out.rows.forEach(([id, name, tl, location, lob, group, email, department, wave, role]) => {
+        const [o, k] = at(id),
+          v = { name, tl, location, lob, group, email, department, wave, role };
+        Object.keys(v).forEach((x) => v[x] || delete v[x]); // an empty cell never wipes what CSatS has
+        o[k] = o[k] ? Object.assign({}, o[k], v) : Object.assign({ eid: id, group: 'Production', _o: ++order }, v);
+      });
+      out.off.forEach((id) => {
+        const [o, k] = at(id);
+        if (o[k] && o[k].group !== 'Offboarded') o[k] = Object.assign({}, o[k], { group: 'Offboarded' });
+      });
+      if (Object.values(data).reduce((a, o) => a + Object.keys(o).length, 0) < all.length) throw Error(STOP); // never fewer people than before
+      const iso = new Date(out.at).toISOString(),
+        write = Object.keys(data).filter((id) => Object.keys(data[id]).length && JSON.stringify(data[id]) !== was[id]);
+      if (sha('meta-0')) {
+        const o = await this.record(sha('meta-0'));
+        if (o.rosterUpdated) {
+          o.rosterUpdated = Object.assign({}, o.rosterUpdated, { v: iso });
+          data['meta-0'] = o;
+          write.push('meta-0');
+        }
+      }
+      if (sha('settings-0')) {
+        const o = await this.record(sha('settings-0'));
+        if (o.s) {
+          o.s.asOf = Object.assign({}, o.s.asOf, { roster: { at: iso, by: out.by, file: out.file } });
+          data['settings-0'] = o;
+          write.push('settings-0');
+        }
+      }
+      if (!write.length) return;
+      const tree = await Promise.all(
+        write.map(async (id) => ({ path: 'data/' + id + '.txt', mode: '100644', type: 'blob', content: await this.seal(data[id]) })),
+      );
+      write.forEach((id) => (man.v[id] = (man.v[id] || 0) + 1));
+      tree.push({ path: 'data/manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(man) });
+      const t = await api('/git/trees', 'POST', { base_tree: base, tree }),
+        c = t && (await api('/git/commits', 'POST', { message: 'sync ' + new Date().toISOString(), tree: t.sha, parents: [head] }));
+      if (c && (await api('/git/refs/heads/csats-data', 'PATCH', { sha: c.sha, force: false }))) {
+        write.filter((id) => id.startsWith('roster-')).forEach((id) => (me.csats.rows['data/' + id + '.txt'] = this.people(data[id])));
+        saveMe();
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 400 + Math.random() * 900));
+    }
+    throw Error('too many people are saving at once');
   },
   people(o) {
     const out = [];
@@ -4088,7 +4376,7 @@ const Csats = {
         out.push({
           eid: String(v.eid).trim(),
           name: String(v.name).trim(),
-          coach: v.coach || v.tl || '',
+          coach: v.tl || v.coach || '',
           site: v.location || '',
           lob: v.lob || '',
           off: /offboard/i.test(v.group || '') || v.deleted === true,
@@ -4140,7 +4428,11 @@ const Csats = {
   apply(p) {
     const m = get('meta', 'roster') || {};
     if (!p.ch.length && m.src === 'csats') return;
-    put(p.ch.concat([['meta', 'roster', { src: 'csats', file: 'CSatS', at: Date.now(), n: p.n }]]));
+    put(
+      p.ch.concat([
+        ['meta', 'roster', { src: 'csats', file: ((me.csats || {}).as || {}).file || 'CSatS', at: Csats.last() || Date.now(), n: p.n }],
+      ]),
+    );
     if (me.who && !Sync.typing()) render();
   },
 };
@@ -4341,6 +4633,14 @@ const Sync = {
       const R = (o && o[c]) || {},
         L = db[c];
       Object.keys(R).forEach((k) => {
+        if (c === 'msgs' && L[k] && !L[k].v !== !R[k].v) {
+          // a deleted message stays deleted, even if another device changed it later
+          if (L[k].v) {
+            L[k] = R[k];
+            ch = true;
+          } else if (R[k].u >= L[k].u) L[k] = { v: null, u: R[k].u + 1 };
+          return;
+        }
         if (!L[k] || R[k].u > L[k].u) {
           const was = L[k];
           L[k] = R[k];
@@ -4398,6 +4698,50 @@ const Sync = {
     await this.run(true);
     this.first = false;
   },
+  // replace the data branch's past with one fresh commit of what is there now, so deleted messages are not in older versions
+  async squash() {
+    const ask = async (p, method, body) => {
+      const r = await this.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (!r.ok) throw Error('GitHub answered ' + r.status);
+      return r.json();
+    };
+    for (let i = 0; i < 6; i++) {
+      const head = (await ask('/git/ref/heads/shifter-data')).object.sha,
+        tree = (await ask('/git/commits/' + head)).tree.sha,
+        c = await ask('/git/commits', 'POST', { message: 'Shifter data', tree, parents: [] });
+      if ((await ask('/git/ref/heads/shifter-data')).object.sha !== head) continue; // someone just saved: start from theirs
+      await ask('/git/refs/heads/shifter-data', 'PATCH', { sha: c.sha, force: true });
+      this.etag = '';
+      return;
+    }
+    throw Error('GitHub is busy');
+  },
+  sent(m) {
+    return !!this.portal && m.at <= (me.sentTo || 0);
+  },
+  // the refresh button: connect if needed, fetch everything, and load a new version if there is one
+  async refresh() {
+    if (!this.portal) return 'Refreshed';
+    if (!this.tok) await this.start();
+    else {
+      this.etag = '';
+      await this.settled();
+    }
+    try {
+      const r = await fetch(this.portal.base + 'version.txt?t=' + Date.now(), { cache: 'no-store' }),
+        v = r.ok ? (await r.text()).trim() : '';
+      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.tok)) {
+        setTimeout(() => location.reload(), 700);
+        return 'Updating Shifter…';
+      }
+    } catch (e) {}
+    if (me.csats && (get('meta', 'roster') || {}).src === 'csats') await Csats.pull().catch(() => {});
+    return this.st === 'live'
+      ? 'Up to date'
+      : this.st === 'none'
+        ? 'Not connected yet, so only this device was refreshed'
+        : this.err || 'No connection';
+  },
   async settled() {
     if (this.busy) {
       while (this.busy) await new Promise((r) => setTimeout(r, 120));
@@ -4449,6 +4793,7 @@ const Sync = {
     }
     this.busy = true;
     let ch = false;
+    const t0 = Date.now();
     try {
       const D = 'shifter-data',
         r = await this.api('/commits/' + D, {
@@ -4498,6 +4843,20 @@ const Sync = {
         me.synced = 1;
         saveMe();
       }
+      if (!this.dirty.has('msgs')) {
+        // everything written before this round is now with the admins
+        const wait = list('msgs').some((x) => !this.sent(x[1]));
+        me.sentTo = t0;
+        if (wait) {
+          ch = true;
+          saveMe();
+        }
+      }
+      if (me.purge && !this.dirty.size) {
+        await this.squash();
+        delete me.purge;
+        saveMe();
+      }
       migrate();
       still();
     } catch (e) {
@@ -4517,7 +4876,8 @@ const Sync = {
   },
   typing() {
     const a = document.activeElement;
-    return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q';
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    return [...document.querySelectorAll('main textarea')].some((x) => x.value); // half-written text is never thrown away
   },
   async connect(tok) {
     const r = await this.api('', {}, tok);
@@ -4676,6 +5036,33 @@ const A = {
       },
       1,
     ),
+  'm-del': (v) => {
+    const m = get('msgs', v);
+    if (!m || !isUltra()) return;
+    confirm2(
+      'Delete this message for good?',
+      person(m.from).name +
+        ', ' +
+        m.type +
+        (m.date ? ', ' + fd(m.date) : '') +
+        '. It disappears from every device, including the employee’s, and can’t be brought back.',
+      'Delete for good',
+      () => eraseMsgs([v]),
+    );
+  },
+  'm-wipe': () => {
+    const l = list('msgs').map((x) => x[0]);
+    if (!l.length || !isUltra()) return;
+    confirm2(
+      'Delete all history?',
+      (l.length === 1 ? '1 message' : 'All ' + l.length + ' messages') +
+        ' and replies' +
+        (newMsgs() ? ', including ' + newMsgs() + ' you haven’t answered,' : '') +
+        ' disappear from every device and can’t be brought back.',
+      'Delete all for good',
+      () => eraseMsgs(l),
+    );
+  },
   'm-mark': (v) => {
     const m = get('msgs', v);
     put(
@@ -4786,7 +5173,29 @@ const A = {
     U.md = '';
     askNote();
     render();
-    toast('Sent to admin');
+    // say "sent" only once it really left this device
+    if (!Sync.tok) {
+      toast('Not sent yet. Shifter isn’t connected, so tell your admin another way for now.');
+      return;
+    }
+    toast('Sending…');
+    const end = Date.now() + 15000;
+    (async () => {
+      while (!Sync.sent(m) && Date.now() < end && Sync.st !== 'err') {
+        await Sync.settled();
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      toast(Sync.sent(m) ? 'Sent to admin' : 'Not sent yet. It goes out by itself when you’re back online.');
+      if (!Sync.typing()) render();
+    })();
+  },
+  sync: async (v, b) => {
+    if (b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    const t = await Sync.refresh();
+    b.classList.remove('spin');
+    if (!Sync.typing()) render();
+    toast(t);
   },
   'n-add': () => {
     const t = $('nt').value.trim(),
@@ -4873,22 +5282,15 @@ const A = {
   'k-add': () => addTask(false),
   'k-addd': () => addTask(true),
   'cs-link': () => $('cfile').click(),
-  'cs-now': async () => {
-    toast('Checking CSatS…');
-    try {
-      me.csats.etag = '';
-      const p = await Csats.pull();
-      toast(p && p.ch.length ? p.ch.length + ' people updated' : 'Already up to date');
-      render();
-    } catch (e) {
-      toast('Could not read CSatS: ' + e.message);
-    }
-  },
+  'cs-now': () => Csats.now(''),
   'cs-off': () => {
     delete me.csats;
     saveMe();
     const m = get('meta', 'roster');
-    put([['meta', 'roster', Object.assign({}, m, { src: '' })]]);
+    put([
+      ['meta', 'roster', Object.assign({}, m, { src: '' })],
+      ['meta', 'rosterOut', null],
+    ]);
     render();
     toast('Shifter now keeps its own list');
   },
@@ -5078,23 +5480,27 @@ document.addEventListener('change', (e) => {
 $('cfile').onchange = async () => {
   const f = $('cfile').files[0];
   $('cfile').value = '';
-  if (!f || !isUltra()) return;
+  if (!f || !(isUltra() || (isAdmin() && Sync.tok))) return;
   toast('Reading CSatS…');
   try {
     const p = await Csats.link(f);
     closeSheet();
     render();
     confirm2(
-      'Use the CSatS roster?',
+      'Share the roster with CSatS?',
       p.n +
-        ' people in CSatS: ' +
+        ' people in CSatS' +
+        (Csats.last()
+          ? ', last uploaded ' + new Date(Csats.last()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+          : '') +
+        ': ' +
         p.nw +
         ' new here, ' +
         p.up +
         ' with changes, ' +
         p.gone +
-        ' offboarded. People who are only in Shifter stay. Roles, schedules and passwords are not touched, and nothing changes in CSatS.',
-      'Use it',
+        ' offboarded. People who are only in Shifter stay. Roles, schedules and passwords are not touched. If you have a newer roster file, upload it after this and both apps get it.',
+      'Share',
       () => {
         Csats.apply(p);
         render();
@@ -5197,15 +5603,25 @@ async function boot() {
   if (Sync.portal) {
     const again = () => {
       if (document.hidden) return;
-      if (Sync.st === 'err' && !Sync.tok) Sync.start();
-      else Sync.run();
+      if (Sync.tok) {
+        Sync.run();
+        return;
+      }
+      // not connected yet: notice by itself when an admin connects
+      const was = Sync.st;
+      Sync.start().then(() => {
+        if (Sync.st !== was && me.who && !Sync.typing()) {
+          render();
+          reSheet();
+        }
+      });
     };
     setInterval(again, 25000);
     const cs = () => {
       if (!document.hidden && me.csats && (get('meta', 'roster') || {}).src === 'csats') Csats.pull().catch(() => {});
     };
     setTimeout(cs, 4000);
-    setInterval(cs, 3e5);
+    setInterval(cs, 12e4);
     setInterval(() => {
       if (Sync.next || Date.now() - (Sync.looked || 0) > 6e4) {
         Sync.looked = Date.now();
