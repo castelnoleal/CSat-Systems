@@ -630,13 +630,17 @@ function ppl() {
       (m.at ? ' · updated ' + new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '') +
       '</p>' +
       (m.src === 'csats'
-        ? '<p class="sm">Shared with CSatS. Upload new rosters there and they show up here.</p>'
-        : '<button class="btn p" data-a="roster">Upload new roster</button>') +
-      (isUltra() && Sync.portal
+        ? '<p class="sm" style="margin-bottom:10px">Shared with CSatS. Upload a roster in either app and the latest file is used in both.</p>'
+        : '') +
+      '<button class="btn p" data-a="roster">Upload new roster</button>' +
+      (isAdmin() && Sync.portal && (Sync.tok || isUltra())
         ? '<div class="row" style="margin-top:10px">' +
           (me.csats
-            ? '<button class="btn s" data-a="cs-now">Check CSatS now</button><button class="btn s d" data-a="cs-off">Stop sharing</button>'
-            : '<button class="btn s" data-a="cs-link">Use the CSatS roster</button>') +
+            ? '<button class="btn s" data-a="cs-now">Check CSatS now</button>' +
+              (isUltra() ? '<button class="btn s d" data-a="cs-off">Stop sharing</button>' : '')
+            : '<button class="btn s" data-a="cs-link">' +
+              (m.src === 'csats' ? 'Link this device to CSatS' : 'Share roster with CSatS') +
+              '</button>') +
           '</div>'
         : '') +
       '</div></div>',

@@ -1,4 +1,5 @@
-// CSatS: the employee list comes from the CSatS database. Read only: nothing is ever written to csats-data.
+// CSatS: both apps share one employee roster, and the latest uploaded roster file wins in both. Nothing else is shared.
+// Shifter writes to csats-data only after someone uploads a roster file here, and only roster records plus the "last uploaded" stamp.
 // The CSatS key is taken from the CSatS portal file that an ultra admin picks, and stays on that device (me.csats).
 const Csats = {
   busy: false,
@@ -48,42 +49,186 @@ const Csats = {
     saveMe();
     return n;
   },
+  async read(sha) {
+    const x = await Sync.api('/git/blobs/' + sha);
+    if (!x.ok) throw Error('GitHub answered ' + x.status);
+    return atob((await x.json()).content.replace(/\s/g, '')).trim();
+  },
+  async record(sha) {
+    const t = await this.read(sha);
+    return this.open(
+      Uint8Array.from(atob(t), (c) => c.charCodeAt(0)),
+      me.csats.key,
+    );
+  },
+  async some(files, f) {
+    for (let i = 0; i < files.length; i += 6) await Promise.all(files.slice(i, i + 6).map(f));
+  },
   async pull(first) {
-    // only roster files that changed are downloaded
     if (!me.csats || !Sync.tok || this.busy) return null;
     this.busy = true;
     try {
-      const r = await Sync.api('/git/trees/csats-data?recursive=1', {
-        headers: me.csats.etag && !first ? { 'If-None-Match': me.csats.etag } : {},
-      });
-      if (r.status === 304) return null;
-      if (!r.ok) throw Error('GitHub answered ' + r.status);
-      const etag = r.headers.get('etag') || '',
-        files = (await r.json()).tree.filter((f) => /^data\/roster-\d+\.txt$/.test(f.path) && me.csats.sha[f.path] !== f.sha);
-      if (first && !files.length) throw Error('CSatS has no roster yet.');
-      for (let i = 0; i < files.length; i += 6)
-        await Promise.all(
-          files.slice(i, i + 6).map(async (f) => {
-            const x = await Sync.api('/git/blobs/' + f.sha);
-            if (!x.ok) throw Error('GitHub answered ' + x.status);
-            const txt = atob((await x.json()).content.replace(/\s/g, ''));
-            me.csats.rows[f.path] = this.people(
-              await this.open(
-                Uint8Array.from(atob(txt.trim()), (c) => c.charCodeAt(0)),
-                me.csats.key,
-              ),
-            );
-            me.csats.sha[f.path] = f.sha;
-          }),
-        );
-      me.csats.etag = etag;
-      saveMe();
+      const c = me.csats,
+        r = await Sync.api('/git/trees/csats-data?recursive=1', { headers: c.etag && !first ? { 'If-None-Match': c.etag } : {} });
+      if (r.status !== 304) {
+        if (!r.ok) throw Error('GitHub answered ' + r.status);
+        const etag = r.headers.get('etag') || '',
+          files = (await r.json()).tree.filter(
+            (f) => /^data\/(roster-\d+|meta-0|settings-0)\.txt$/.test(f.path) && c.sha[f.path] !== f.sha,
+          ); // only what changed
+        if (first && !files.some((f) => f.path.includes('roster-'))) throw Error('CSatS has no roster yet.');
+        await this.some(files, async (f) => {
+          const o = await this.record(f.sha);
+          if (f.path.includes('roster-')) c.rows[f.path] = this.people(o);
+          else if (f.path.includes('meta-')) c.up = Date.parse((o.rosterUpdated || {}).v) || 0;
+          else {
+            const a = ((o.s || {}).asOf || {}).roster || {};
+            c.as = { at: Date.parse(a.at) || 0, file: a.file || '' };
+          }
+          c.sha[f.path] = f.sha;
+        });
+        c.etag = etag;
+        saveMe();
+      }
+      const out = first ? null : get('meta', 'rosterOut');
+      if (out) {
+        const newer = this.last() > out.at; // CSatS got a newer file in the meantime: that one wins
+        if (!newer) await this.push(out);
+        put([['meta', 'rosterOut', null]]);
+      } else if (r.status === 304) return null;
       const p = this.plan();
       if (!first) this.apply(p);
       return p;
     } finally {
       this.busy = false;
     }
+  },
+  last() {
+    const c = me.csats || {};
+    return Math.max(c.up || 0, (c.as || {}).at || 0);
+  },
+  async now(done) {
+    toast('Updating CSatS…');
+    try {
+      me.csats.etag = '';
+      const newer = get('meta', 'rosterOut') && this.last() > get('meta', 'rosterOut').at,
+        p = await this.pull();
+      if (get('meta', 'rosterOut')) toast('CSatS is busy. It gets the roster in a few minutes.');
+      else
+        toast(
+          newer
+            ? 'CSatS has a newer roster, so that one is used'
+            : done || (p && p.ch.length ? p.ch.length + ' people updated' : 'Already up to date'),
+        );
+      render();
+    } catch (e) {
+      toast('Saved here, but CSatS was not updated: ' + e.message + '. Shifter tries again by itself.');
+    }
+  },
+  async seal(o) {
+    const k = await crypto.subtle.importKey(
+        'raw',
+        Uint8Array.from(atob(me.csats.key), (c) => c.charCodeAt(0)),
+        'AES-GCM',
+        false,
+        ['encrypt'],
+      ),
+      z = await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
+      iv = crypto.getRandomValues(new Uint8Array(12)),
+      c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, z)),
+      b = new Uint8Array(13 + c.length);
+    b[0] = 1;
+    b.set(iv, 1);
+    b.set(c, 13);
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  },
+  // One commit, made the same way CSatS makes its own. It starts from the newest data and is refused if someone saved in between, then tries again.
+  async push(out) {
+    const api = async (p, method, body) => {
+        const r = await Sync.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+        if (!r.ok && r.status !== 422) throw Error('GitHub answered ' + r.status);
+        return r.ok ? r.json() : null;
+      },
+      fnv = (s) => {
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+        return h >>> 0;
+      },
+      STOP = 'CSatS stores its roster differently now, so nothing was written';
+    for (let n = 0; n < 6; n++) {
+      const head = (await api('/git/ref/heads/csats-data')).object.sha,
+        base = (await api('/git/commits/' + head)).tree.sha,
+        files = (await api('/git/trees/' + base + '?recursive=1')).tree,
+        sha = (id) => (files.find((f) => f.path === 'data/' + id + '.txt') || {}).sha,
+        ros = files.filter((f) => /^data\/roster-\d+\.txt$/.test(f.path)),
+        man = JSON.parse(await this.read((files.find((f) => f.path === 'data/manifest.json') || {}).sha)),
+        data = {},
+        was = {};
+      await this.some(ros, async (f) => {
+        const id = f.path.slice(5, -4);
+        data[id] = await this.record(f.sha);
+        was[id] = JSON.stringify(data[id]);
+      });
+      // make sure the layout is the one we know before changing anything
+      const all = Object.entries(data).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => [id, k, v])),
+        size = [32, 16, 64, 8, 128].find((m) => all.every(([id, k]) => id === 'roster-' + (fnv(k) % m))),
+        key = [(s) => s.toLowerCase(), (s) => s.toUpperCase(), (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '')]
+          .map((f) => (s) => f(String(s).trim()))
+          .find((f) => all.every(([, k, v]) => v && v.eid && f(v.eid) === k));
+      if (!man.v || !all.length || !size || !key) throw Error(STOP);
+      let order = Math.max(0, ...all.map((x) => +x[2]._o || 0));
+      const at = (id) => {
+        const k = key(id),
+          b = 'roster-' + (fnv(k) % size);
+        return [(data[b] = data[b] || {}), k];
+      };
+      out.rows.forEach(([id, name, tl, location, lob, group, email, department, wave, role]) => {
+        const [o, k] = at(id),
+          v = { name, tl, location, lob, group, email, department, wave, role };
+        Object.keys(v).forEach((x) => v[x] || delete v[x]); // an empty cell never wipes what CSatS has
+        o[k] = o[k] ? Object.assign({}, o[k], v) : Object.assign({ eid: id, group: 'Production', _o: ++order }, v);
+      });
+      out.off.forEach((id) => {
+        const [o, k] = at(id);
+        if (o[k] && o[k].group !== 'Offboarded') o[k] = Object.assign({}, o[k], { group: 'Offboarded' });
+      });
+      if (Object.values(data).reduce((a, o) => a + Object.keys(o).length, 0) < all.length) throw Error(STOP); // never fewer people than before
+      const iso = new Date(out.at).toISOString(),
+        write = Object.keys(data).filter((id) => Object.keys(data[id]).length && JSON.stringify(data[id]) !== was[id]);
+      if (sha('meta-0')) {
+        const o = await this.record(sha('meta-0'));
+        if (o.rosterUpdated) {
+          o.rosterUpdated = Object.assign({}, o.rosterUpdated, { v: iso });
+          data['meta-0'] = o;
+          write.push('meta-0');
+        }
+      }
+      if (sha('settings-0')) {
+        const o = await this.record(sha('settings-0'));
+        if (o.s) {
+          o.s.asOf = Object.assign({}, o.s.asOf, { roster: { at: iso, by: out.by, file: out.file } });
+          data['settings-0'] = o;
+          write.push('settings-0');
+        }
+      }
+      if (!write.length) return;
+      const tree = await Promise.all(
+        write.map(async (id) => ({ path: 'data/' + id + '.txt', mode: '100644', type: 'blob', content: await this.seal(data[id]) })),
+      );
+      write.forEach((id) => (man.v[id] = (man.v[id] || 0) + 1));
+      tree.push({ path: 'data/manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(man) });
+      const t = await api('/git/trees', 'POST', { base_tree: base, tree }),
+        c = t && (await api('/git/commits', 'POST', { message: 'sync ' + new Date().toISOString(), tree: t.sha, parents: [head] }));
+      if (c && (await api('/git/refs/heads/csats-data', 'PATCH', { sha: c.sha, force: false }))) {
+        write.filter((id) => id.startsWith('roster-')).forEach((id) => (me.csats.rows['data/' + id + '.txt'] = this.people(data[id])));
+        saveMe();
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 400 + Math.random() * 900));
+    }
+    throw Error('too many people are saving at once');
   },
   people(o) {
     const out = [];
@@ -93,7 +238,7 @@ const Csats = {
         out.push({
           eid: String(v.eid).trim(),
           name: String(v.name).trim(),
-          coach: v.coach || v.tl || '',
+          coach: v.tl || v.coach || '',
           site: v.location || '',
           lob: v.lob || '',
           off: /offboard/i.test(v.group || '') || v.deleted === true,
@@ -145,7 +290,11 @@ const Csats = {
   apply(p) {
     const m = get('meta', 'roster') || {};
     if (!p.ch.length && m.src === 'csats') return;
-    put(p.ch.concat([['meta', 'roster', { src: 'csats', file: 'CSatS', at: Date.now(), n: p.n }]]));
+    put(
+      p.ch.concat([
+        ['meta', 'roster', { src: 'csats', file: ((me.csats || {}).as || {}).file || 'CSatS', at: Csats.last() || Date.now(), n: p.n }],
+      ]),
+    );
     if (me.who && !Sync.typing()) render();
   },
 };

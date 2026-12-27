@@ -23,7 +23,7 @@ Never edit `shifter/live`, `shifter/version.txt`, `shifter/app.enc`, `shifter/co
 | `js/07-screens.js` | Every screen: admin home, Schedule, Tasks, Requests, People, and the employee's Today, My week, Notes, Message |
 | `js/08-sheets.js` | Pop-up sheets and Settings |
 | `js/09-export.js` | Pictures, CSV and calendar files. The layout copies the team's sample sheets |
-| `js/10-roster.js`, `13-csats.js` | Roster files, and the employee list shared from CSatS (read only) |
+| `js/10-roster.js`, `13-csats.js` | Roster files, and the employee roster shared with CSatS. The latest uploaded file wins in both. Only roster records and their upload stamp are ever written to `csats-data`, and only by `Csats.push`; share nothing else |
 | `js/11-signin.js` | EID and password |
 | `js/12-sound.js`, `14-alarms.js` | Click sounds and alarms |
 | `js/15-sync.js` | Shared data on the `shifter-data` branch, and self-updating |

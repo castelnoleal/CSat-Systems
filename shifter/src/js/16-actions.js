@@ -336,22 +336,15 @@ const A = {
   'k-add': () => addTask(false),
   'k-addd': () => addTask(true),
   'cs-link': () => $('cfile').click(),
-  'cs-now': async () => {
-    toast('Checking CSatS…');
-    try {
-      me.csats.etag = '';
-      const p = await Csats.pull();
-      toast(p && p.ch.length ? p.ch.length + ' people updated' : 'Already up to date');
-      render();
-    } catch (e) {
-      toast('Could not read CSatS: ' + e.message);
-    }
-  },
+  'cs-now': () => Csats.now(''),
   'cs-off': () => {
     delete me.csats;
     saveMe();
     const m = get('meta', 'roster');
-    put([['meta', 'roster', Object.assign({}, m, { src: '' })]]);
+    put([
+      ['meta', 'roster', Object.assign({}, m, { src: '' })],
+      ['meta', 'rosterOut', null],
+    ]);
     render();
     toast('Shifter now keeps its own list');
   },
@@ -541,23 +534,27 @@ document.addEventListener('change', (e) => {
 $('cfile').onchange = async () => {
   const f = $('cfile').files[0];
   $('cfile').value = '';
-  if (!f || !isUltra()) return;
+  if (!f || !(isUltra() || (isAdmin() && Sync.tok))) return;
   toast('Reading CSatS…');
   try {
     const p = await Csats.link(f);
     closeSheet();
     render();
     confirm2(
-      'Use the CSatS roster?',
+      'Share the roster with CSatS?',
       p.n +
-        ' people in CSatS: ' +
+        ' people in CSatS' +
+        (Csats.last()
+          ? ', last uploaded ' + new Date(Csats.last()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+          : '') +
+        ': ' +
         p.nw +
         ' new here, ' +
         p.up +
         ' with changes, ' +
         p.gone +
-        ' offboarded. People who are only in Shifter stay. Roles, schedules and passwords are not touched, and nothing changes in CSatS.',
-      'Use it',
+        ' offboarded. People who are only in Shifter stay. Roles, schedules and passwords are not touched. If you have a newer roster file, upload it after this and both apps get it.',
+      'Share',
       () => {
         Csats.apply(p);
         render();

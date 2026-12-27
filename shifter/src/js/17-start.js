@@ -72,7 +72,7 @@ async function boot() {
       if (!document.hidden && me.csats && (get('meta', 'roster') || {}).src === 'csats') Csats.pull().catch(() => {});
     };
     setTimeout(cs, 4000);
-    setInterval(cs, 3e5);
+    setInterval(cs, 12e4);
     setInterval(() => {
       if (Sync.next || Date.now() - (Sync.looked || 0) > 6e4) {
         Sync.looked = Date.now();

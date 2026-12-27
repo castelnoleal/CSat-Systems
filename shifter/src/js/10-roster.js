@@ -20,7 +20,7 @@ async function readXlsx(file) {
     tg[r.getAttribute('Id')] = r.getAttribute('Target');
   });
   const all = [...wb.getElementsByTagName('sheet')].map((s) => [s.getAttribute('name'), tg[s.getAttribute('r:id')]]),
-    known = all.filter((s) => /^(production|leave|training|rewave pending)$/i.test(s[0].trim())),
+    known = all.filter((s) => /^(production|leave|training|rewave pending|offboard)$/i.test(s[0].trim())),
     out = [];
   for (const [name, t] of known.length ? known : all.filter((s) => !/offboard|template|summary|footprint/i.test(s[0]))) {
     const sh = await xml(t.startsWith('/') ? t.slice(1) : 'xl/' + t);
@@ -83,7 +83,13 @@ function rosterRows(sheets) {
       site: /^(location|site)$/i,
       lob: /^lob$/i,
       rd: /^rest ?days?$|^rd$/i,
-    };
+      email: /^(ndr )?e-?mail$/i,
+      dept: /^department$/i,
+      wave: /^(wave|batch)$/i,
+      job: /^role$/i,
+    },
+    extra = {}, // only sent on to CSatS, see 13-csats.js
+    off = new Set();
   let skip = 0;
   sheets.forEach((s) => {
     const hi = s.rows.slice(0, 12).findIndex((r) => r.some((c) => H.name.test(c)) && r.some((c) => H.id.test(c)));
@@ -101,6 +107,10 @@ function rosterRows(sheets) {
         skip++;
         return;
       }
+      if (/^offboard/i.test(s.name || '')) {
+        off.add(id);
+        return;
+      }
       if (out[id]) return;
       const rd = Array.from(
           new Set(
@@ -114,17 +124,21 @@ function rosterRows(sheets) {
       if (g('full')) v.full = g('full');
       if (rd.length) v.rd = rd;
       out[id] = v;
+      extra[id] = [/^(production|leave|training)$/i.test(s.name || '') ? s.name.trim() : '', g('email'), g('dept'), g('wave'), g('job')];
     });
   });
-  return { out, skip };
+  return { out, skip, extra, off: Array.from(off).filter((id) => !out[id]) };
 }
 async function uploadRoster(file) {
   toast('Reading ' + file.name + '…');
   try {
-    const { out, skip } = rosterRows(/\.(csv|txt|tsv)$/i.test(file.name) ? [{ rows: csvRows(await file.text()) }] : await readXlsx(file)),
+    const { out, skip, extra, off } = rosterRows(
+        /\.(csv|txt|tsv)$/i.test(file.name) ? [{ rows: csvRows(await file.text()) }] : await readXlsx(file),
+      ),
       ids = Object.keys(out);
     if (ids.length < 1) throw Error('no names with EIDs were found');
-    const ch = [];
+    const ch = [],
+      shared = (get('meta', 'roster') || {}).src === 'csats';
     let nw = 0,
       up = 0,
       gone = 0,
@@ -168,12 +182,21 @@ async function uploadRoster(file) {
         ' no longer listed.' +
         (kept ? ' ' + kept + ' missing from the file stay because they have a role or schedule.' : '') +
         (skip ? ' ' + skip + ' rows without an EID were skipped.' : '') +
-        ' Roles and schedules are not touched.',
+        ' Roles and schedules are not touched.' +
+        (shared ? ' CSatS gets the same roster.' : ''),
       'Update',
       () => {
-        put(ch.concat([['meta', 'roster', { file: file.name, at: Date.now(), n: ids.length }]]));
+        const at = Date.now();
+        ch.push(['meta', 'roster', Object.assign({ file: file.name, at, n: ids.length }, shared ? { src: 'csats' } : {})]);
+        if (shared) {
+          const rows = ids.map((id) => [id, out[id].name, out[id].coach, out[id].site, out[id].lob].concat(extra[id]));
+          ch.push(['meta', 'rosterOut', { at, by: person(me.who).name, file: file.name, rows, off }]);
+        }
+        put(ch);
         render();
-        toast('Employee list updated');
+        if (!shared) toast('Employee list updated');
+        else if (!me.csats) toast('Updated here. CSatS gets it when a linked device opens Shifter.');
+        else Csats.now('Updated in Shifter and CSatS');
       },
     );
   } catch (e) {
