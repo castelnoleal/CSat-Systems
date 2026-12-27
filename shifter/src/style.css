@@ -1180,6 +1180,7 @@ table.k tbody th {
 .sheet {
   background: var(--bg);
   width: 100%;
+  min-width: 0;
   max-width: 560px;
   max-height: 93dvh;
   border-radius: 3px 3px 0 0;
@@ -1217,6 +1218,10 @@ table.k tbody th {
   overflow: auto;
   padding: 4px 16px 20px;
   overscroll-behavior: contain;
+}
+.sheet .row.n > .in {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .sheet > footer {
   padding: 11px 16px calc(12px + env(safe-area-inset-bottom));
