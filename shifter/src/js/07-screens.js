@@ -91,7 +91,13 @@ function render() {
   const S = { main: hub, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
   const [t, sub, html, btns] = S();
   $('top').innerHTML =
-    '<div class="sp"><h1>' + t + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (btns || ib('more', 'more', 'Settings'));
+    '<div class="sp"><h1>' +
+    t +
+    '</h1>' +
+    (sub ? '<p>' + sub + '</p>' : '') +
+    '</div>' +
+    ib('sync', 'sync', 'Refresh') +
+    (btns || ib('more', 'more', 'Settings'));
   const f = document.activeElement && document.activeElement.id,
     sel = f && document.activeElement.selectionStart;
   $('main').innerHTML = html;
@@ -147,7 +153,8 @@ function hub() {
   return [
     (hr < 12 ? 'Good morning, ' : hr < 18 ? 'Good afternoon, ' : 'Good evening, ') + esc(p.nick),
     fD(t),
-    '<p class="hm" style="margin-bottom:14px">' +
+    offNote(1) +
+      '<p class="hm" style="margin-bottom:14px">' +
       (on.length ? '<b>' + on.length + ' on shift now:</b> ' + esc(on.map((x) => x.nick).join(', ')) : 'No one is on shift right now.') +
       '</p><div class="tiles">' +
       tile(
@@ -199,6 +206,26 @@ const ib = (a, i, l) => '<button class="ib" data-a="' + a + '" aria-label="' + l
     '" value="' +
     esc(U.q) +
     '" autocomplete="off"></div>';
+// shown wherever people rely on messages while this device is not sharing data
+const offNote = (ad) => {
+  if (Sync.st === 'live') return '';
+  const none = Sync.st === 'none' || !Sync.portal,
+    t = !Sync.portal
+      ? 'This is a preview. Nothing here reaches other devices.'
+      : none
+        ? ad
+          ? 'Shifter isn’t connected yet, so messages and changes from other devices can’t reach you.' +
+            (isUltra() ? '' : ' Ask an ultra admin to connect it.')
+          : 'Shifter isn’t connected yet, so messages can’t reach your admin. They go out by themselves once it is.'
+        : 'No connection right now. ' + (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
+  return (
+    '<div class="off"><span>' +
+    t +
+    '</span>' +
+    (ad && none && Sync.portal && isUltra() ? '<button class="btn s" data-a="more">Connect</button>' : '') +
+    '</div>'
+  );
+};
 const adBtns = () => ib('export', 'out', 'Save as picture or CSV') + ib('more', 'more', 'Settings');
 
 // ---- admin: schedule
@@ -560,7 +587,11 @@ function msgCard(id, m, ad) {
     '</b>' +
     (ad
       ? '<span class="pill ' + (KIND[m.type] || 'g') + '">' + esc(m.type) + '</span>'
-      : '<span class="pill ' + (m.st === 'new' ? 'g' : '') + '">' + (m.st === 'new' ? 'Sent' : 'Seen by admin') + '</span>') +
+      : '<span class="pill ' +
+        (m.st !== 'new' ? '' : Sync.sent(m) ? 'g' : 'r') +
+        '">' +
+        (m.st !== 'new' ? 'Seen by admin' : Sync.sent(m) ? 'Sent' : 'Not sent yet') +
+        '</span>') +
     '<span class="sp"></span><span class="mut sm">' +
     ago(m.at) +
     '</span></div><p>' +
@@ -582,6 +613,7 @@ function msgCard(id, m, ad) {
             (m.type === 'Sick' ? 'SL' : 'Absent') +
             ' on schedule</button>'
           : '') +
+        (isUltra() ? '<button class="btn s d" data-a="m-del" data-v="' + id + '">Delete</button>' : '') +
         '</div>'
       : '') +
     '</div>'
@@ -594,12 +626,14 @@ function req() {
     'Requests',
     n ? n + ' new' : 'Nothing new',
     '<div class="nar">' +
+      offNote(1) +
       (l.length
         ? l
             .slice(0, 80)
             .map((x) => msgCard(x[0], x[1], 1))
             .join('')
         : '<div class="empty">Late, absent and other messages from employees show here.</div>') +
+      (isUltra() && l.length ? '<button class="btn s d" data-a="m-wipe" style="margin-top:8px">Delete all history</button>' : '') +
       '</div>',
     '',
   ];
@@ -857,7 +891,9 @@ function call() {
   return [
     'Message admin',
     '',
-    '<div class="nar"><div class="kinds">' +
+    '<div class="nar">' +
+      offNote(0) +
+      '<div class="kinds">' +
       Object.keys(KIND)
         .map((k) => '<button data-a="kind" data-v="' + k + '"' + (U.kind === k ? ' class="on"' : '') + '>' + k + '</button>')
         .join('') +
@@ -877,7 +913,7 @@ function call() {
       (q ? 'Your message' : 'Reason (optional)') +
       '" aria-label="Message"></textarea><button class="btn p f" style="margin:10px 0 6px" data-a="send">Send to admin</button>' +
       (l.length
-        ? '<div class="sec">Sent</div>' +
+        ? '<div class="sec">Your messages</div>' +
           l
             .slice(0, 20)
             .map((x) => msgCard(x[0], x[1], 0))

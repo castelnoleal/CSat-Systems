@@ -1644,3 +1644,31 @@ table.k tbody th {
     transition: none !important;
   }
 }
+
+.off {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--s2);
+  box-shadow: var(--sh);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.off span {
+  flex: 1;
+}
+.ib.spin svg {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast {
+  width: max-content;
+  max-width: min(420px, 92vw);
+}

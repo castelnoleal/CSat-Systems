@@ -64,8 +64,18 @@ async function boot() {
   if (Sync.portal) {
     const again = () => {
       if (document.hidden) return;
-      if (Sync.st === 'err' && !Sync.tok) Sync.start();
-      else Sync.run();
+      if (Sync.tok) {
+        Sync.run();
+        return;
+      }
+      // not connected yet: notice by itself when an admin connects
+      const was = Sync.st;
+      Sync.start().then(() => {
+        if (Sync.st !== was && me.who && !Sync.typing()) {
+          render();
+          reSheet();
+        }
+      });
     };
     setInterval(again, 25000);
     const cs = () => {

@@ -139,6 +139,33 @@ const A = {
       },
       1,
     ),
+  'm-del': (v) => {
+    const m = get('msgs', v);
+    if (!m || !isUltra()) return;
+    confirm2(
+      'Delete this message for good?',
+      person(m.from).name +
+        ', ' +
+        m.type +
+        (m.date ? ', ' + fd(m.date) : '') +
+        '. It disappears from every device, including the employee’s, and can’t be brought back.',
+      'Delete for good',
+      () => eraseMsgs([v]),
+    );
+  },
+  'm-wipe': () => {
+    const l = list('msgs').map((x) => x[0]);
+    if (!l.length || !isUltra()) return;
+    confirm2(
+      'Delete all history?',
+      (l.length === 1 ? '1 message' : 'All ' + l.length + ' messages') +
+        ' and replies' +
+        (newMsgs() ? ', including ' + newMsgs() + ' you haven’t answered,' : '') +
+        ' disappear from every device and can’t be brought back.',
+      'Delete all for good',
+      () => eraseMsgs(l),
+    );
+  },
   'm-mark': (v) => {
     const m = get('msgs', v);
     put(
@@ -249,7 +276,29 @@ const A = {
     U.md = '';
     askNote();
     render();
-    toast('Sent to admin');
+    // say "sent" only once it really left this device
+    if (!Sync.tok) {
+      toast('Not sent yet. Shifter isn’t connected, so tell your admin another way for now.');
+      return;
+    }
+    toast('Sending…');
+    const end = Date.now() + 15000;
+    (async () => {
+      while (!Sync.sent(m) && Date.now() < end && Sync.st !== 'err') {
+        await Sync.settled();
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      toast(Sync.sent(m) ? 'Sent to admin' : 'Not sent yet. It goes out by itself when you’re back online.');
+      if (!Sync.typing()) render();
+    })();
+  },
+  sync: async (v, b) => {
+    if (b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    const t = await Sync.refresh();
+    b.classList.remove('spin');
+    if (!Sync.typing()) render();
+    toast(t);
   },
   'n-add': () => {
     const t = $('nt').value.trim(),

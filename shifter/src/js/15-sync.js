@@ -86,6 +86,14 @@ const Sync = {
       const R = (o && o[c]) || {},
         L = db[c];
       Object.keys(R).forEach((k) => {
+        if (c === 'msgs' && L[k] && !L[k].v !== !R[k].v) {
+          // a deleted message stays deleted, even if another device changed it later
+          if (L[k].v) {
+            L[k] = R[k];
+            ch = true;
+          } else if (R[k].u >= L[k].u) L[k] = { v: null, u: R[k].u + 1 };
+          return;
+        }
         if (!L[k] || R[k].u > L[k].u) {
           const was = L[k];
           L[k] = R[k];
@@ -143,6 +151,50 @@ const Sync = {
     await this.run(true);
     this.first = false;
   },
+  // replace the data branch's past with one fresh commit of what is there now, so deleted messages are not in older versions
+  async squash() {
+    const ask = async (p, method, body) => {
+      const r = await this.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (!r.ok) throw Error('GitHub answered ' + r.status);
+      return r.json();
+    };
+    for (let i = 0; i < 6; i++) {
+      const head = (await ask('/git/ref/heads/shifter-data')).object.sha,
+        tree = (await ask('/git/commits/' + head)).tree.sha,
+        c = await ask('/git/commits', 'POST', { message: 'Shifter data', tree, parents: [] });
+      if ((await ask('/git/ref/heads/shifter-data')).object.sha !== head) continue; // someone just saved: start from theirs
+      await ask('/git/refs/heads/shifter-data', 'PATCH', { sha: c.sha, force: true });
+      this.etag = '';
+      return;
+    }
+    throw Error('GitHub is busy');
+  },
+  sent(m) {
+    return !!this.portal && m.at <= (me.sentTo || 0);
+  },
+  // the refresh button: connect if needed, fetch everything, and load a new version if there is one
+  async refresh() {
+    if (!this.portal) return 'Refreshed';
+    if (!this.tok) await this.start();
+    else {
+      this.etag = '';
+      await this.settled();
+    }
+    try {
+      const r = await fetch(this.portal.base + 'version.txt?t=' + Date.now(), { cache: 'no-store' }),
+        v = r.ok ? (await r.text()).trim() : '';
+      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.tok)) {
+        setTimeout(() => location.reload(), 700);
+        return 'Updating Shifter…';
+      }
+    } catch (e) {}
+    if (me.csats && (get('meta', 'roster') || {}).src === 'csats') await Csats.pull().catch(() => {});
+    return this.st === 'live'
+      ? 'Up to date'
+      : this.st === 'none'
+        ? 'Not connected yet, so only this device was refreshed'
+        : this.err || 'No connection';
+  },
   async settled() {
     if (this.busy) {
       while (this.busy) await new Promise((r) => setTimeout(r, 120));
@@ -194,6 +246,7 @@ const Sync = {
     }
     this.busy = true;
     let ch = false;
+    const t0 = Date.now();
     try {
       const D = 'shifter-data',
         r = await this.api('/commits/' + D, {
@@ -243,6 +296,20 @@ const Sync = {
         me.synced = 1;
         saveMe();
       }
+      if (!this.dirty.has('msgs')) {
+        // everything written before this round is now with the admins
+        const wait = list('msgs').some((x) => !this.sent(x[1]));
+        me.sentTo = t0;
+        if (wait) {
+          ch = true;
+          saveMe();
+        }
+      }
+      if (me.purge && !this.dirty.size) {
+        await this.squash();
+        delete me.purge;
+        saveMe();
+      }
       migrate();
       still();
     } catch (e) {
@@ -262,7 +329,8 @@ const Sync = {
   },
   typing() {
     const a = document.activeElement;
-    return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q';
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    return [...document.querySelectorAll('main textarea')].some((x) => x.value); // half-written text is never thrown away
   },
   async connect(tok) {
     const r = await this.api('', {}, tok);

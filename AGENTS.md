@@ -26,7 +26,7 @@ Never edit `shifter/live`, `shifter/version.txt`, `shifter/app.enc`, `shifter/co
 | `js/10-roster.js`, `13-csats.js` | Roster files, and the employee roster shared with CSatS. The latest uploaded file wins in both. Only roster records and their upload stamp are ever written to `csats-data`, and only by `Csats.push`; share nothing else |
 | `js/11-signin.js` | EID and password |
 | `js/12-sound.js`, `14-alarms.js` | Click sounds and alarms |
-| `js/15-sync.js` | Shared data on the `shifter-data` branch, and self-updating |
+| `js/15-sync.js` | Shared data on the `shifter-data` branch, and self-updating. A message only counts as sent once `Sync.sent(m)` is true. Deleted messages stay deleted, and `Sync.squash` clears them from older versions |
 | `js/16-actions.js` | What each button does: `data-a="name"` runs `A.name` |
 
 The files in `js/` are joined in order inside one block, so they share names. Plain JavaScript, no framework.

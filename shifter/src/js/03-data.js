@@ -23,6 +23,17 @@ const get = (c, k) => {
       .filter((k) => db[c][k].v)
       .map((k) => [k, db[c][k].v]);
 let undoL = [];
+// Deleting messages leaves only a blank marker (a random code), so a phone that was offline can't bring them back.
+// Sync.squash then drops the older saved versions that still held them.
+function eraseMsgs(ids) {
+  if (!isUltra()) return;
+  undoL = [];
+  me.purge = 1;
+  saveMe();
+  put(ids.map((id) => ['msgs', id, null]));
+  render();
+  toast(Sync.tok ? 'Deleted for good' : 'Deleted from this device');
+}
 function put(changes, label) {
   // [[collection, key, value|null], …]
   const was = changes.map(([c, k]) => [c, k, get(c, k)]);
