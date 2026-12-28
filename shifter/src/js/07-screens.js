@@ -185,7 +185,6 @@ function hub() {
         s ? (s.on ? 'On shift until ' + T(s.c.e) : (s.d === t ? 'Today' : DOW[dow(s.d)]) + ', ' + T(s.c.s)) : 'Workforce mode',
       ) +
       tile('export', '', 5, 'out', 'Save or share', 'Picture, Excel or CSV') +
-      (isUltra() ? tile('go', 'ctl', 2, 'lock', 'Admin control', 'Reset passwords') : '') +
       '</div>',
   ];
 }
@@ -641,7 +640,7 @@ function req() {
   ];
 }
 
-// ---- admin: control. Reset anyone's password; opens without a password from the owner's own file
+// ---- admin: passwords, opened from Settings. Resetting everyone and the team code are only in the owner's admin version
 function control() {
   const q = low(U.q),
     own = list('auth').map((x) => x[0]),
@@ -663,7 +662,7 @@ function control() {
       (get('auth', p.id) && canReset(p.id) ? '<button class="btn s" data-a="ct-one" data-v="' + esc(p.id) + '">Reset</button>' : '') +
       '</div>';
   return [
-    'Admin control',
+    'Passwords',
     own.length
       ? own.length + (own.length === 1 ? ' person uses' : ' people use') + ' their own password'
       : 'Everyone uses the starting password',
@@ -671,13 +670,15 @@ function control() {
       offNote(1) +
       '<div class="card"><b>Starting password: ' +
       esc(SHIFTER_SEED.first) +
-      '</b><p class="sm" style="margin:3px 0 12px">Everyone signs in with their EID and this password until they choose their own in Settings.</p><button class="btn s d" data-a="ct-all"' +
-      (own.some(canReset) ? '' : ' disabled') +
-      '>Reset everyone</button></div>' +
-      (SHIFTER_SEED.code
+      '</b><p class="sm" style="margin:3px 0 12px">Everyone signs in with their EID and this password until they choose their own in Settings.</p>' +
+      (live && live.owner
+        ? '<button class="btn s d" data-a="ct-all"' + (own.some(canReset) ? '' : ' disabled') + '>Reset everyone</button>'
+        : '') +
+      '</div>' +
+      (live && live.owner && Sync.portal.team
         ? '<div class="card"><b>Team code: ' +
-          esc(SHIFTER_SEED.code) +
-          '</b><p class="sm" style="margin:3px 0 12px">The Play Store app asks for this once on each phone. Give it only to your team.</p><button class="btn s" data-a="ct-copy">Copy code</button></div>'
+          esc(Sync.portal.team) +
+          '</b><p class="sm" style="margin:3px 0 12px">The public version asks for this once on each device. Give it only to your team.</p><button class="btn s" data-a="ct-copy">Copy code</button></div>'
         : '') +
       '<div class="sec">Someone can’t sign in?</div>' +
       search('Search all employees') +

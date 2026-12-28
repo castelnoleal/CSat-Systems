@@ -121,6 +121,9 @@ function settings() {
       '</p><div class="row"><button class="btn s" data-a="pw-go">' +
       (get('auth', me.who) ? 'Change password' : 'Choose your own password') +
       '</button><button class="btn s d" data-a="out">Sign out</button></div></div>' +
+      (ad && isUltra()
+        ? '<div class="sec">Passwords</div><div class="card"><p class="sm" style="margin:0 0 12px">Help someone who can’t sign in.</p><button class="btn s" data-a="ctl">Reset passwords</button></div>'
+        : '') +
       (!ad
         ? ''
         : '<div class="sec" >Shifts and colours</div>' +

@@ -370,6 +370,12 @@ const A = {
   },
   // ---- admin control
   own: () => openOwner(),
+  ctl: () => {
+    if (!isUltra()) return;
+    closeSheet();
+    U.view = 'admin';
+    A.tab('ctl');
+  },
   'ct-one': (v) => {
     const n = person(v).name;
     if (!canReset(v)) return;
@@ -381,7 +387,7 @@ const A = {
     const l = list('auth')
       .map((x) => x[0])
       .filter(canReset);
-    if (!isUltra() || !l.length) return;
+    if (!live || !live.owner || !l.length) return;
     confirm2(
       'Reset everyone’s password?',
       l.length + (l.length === 1 ? ' person goes' : ' people go') + ' back to ' + SHIFTER_SEED.first + ' and must sign in again.',
@@ -391,10 +397,10 @@ const A = {
   },
   'ct-copy': async () => {
     try {
-      await navigator.clipboard.writeText(SHIFTER_SEED.code);
+      await navigator.clipboard.writeText(Sync.portal.team);
       toast('Team code copied');
     } catch (e) {
-      toast(SHIFTER_SEED.code);
+      toast(Sync.portal.team);
     }
   },
   't-name': (v) =>

@@ -22,21 +22,24 @@ function resetPw(ids, who) {
       (Sync.portal && Sync.st !== 'live' ? ' on this device. Others follow once connected.' : ''),
   );
 }
-// the owner's own file carries a secret that opens Admin control without a password
+// the admin version is a separate file that only the owner has. It carries a long random secret and opens as admin without a password.
+// Only the fingerprint of that secret is here; the secret cannot be worked out from it.
+const OWNER_KEY = 'jdGulKXJXUx5kiwaj5rHrwQ15RBZZ2nvOJ2JB6XXp8w=';
 const Owner = {
   ok: false,
   async check() {
     const s = Sync.portal && Sync.portal.owner;
-    if (!s || !SHIFTER_SEED.ownerKey) return;
-    this.ok = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))) === SHIFTER_SEED.ownerKey;
+    if (!s) return;
+    this.ok = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))) === OWNER_KEY;
   },
 };
 function openOwner() {
-  if (!Owner.ok) return;
-  live = { id: SHIFTER_SEED.owner, u: stamp(SHIFTER_SEED.owner), owner: 1 };
+  const id = Sync.portal && Sync.portal.who;
+  if (!Owner.ok || !get('people', id)) return login();
+  live = { id, u: stamp(id), owner: 1 };
   open(live.id);
   U.view = my.view = 'admin';
-  U.tab = 'ctl';
+  U.tab = 'main';
   saveMe();
   render();
 }
@@ -133,7 +136,7 @@ function login() {
       '><span>Keep me signed in on this device</span></label>') +
     '<p class="er" id="le" role="alert"></p><button class="btn p f" type="submit">' +
     'Sign in</button><p class="sm">First time, or forgot your password? Ask an admin.</p>' +
-    (Owner.ok ? '<button class="btn s" type="button" data-a="own" style="justify-self:center">Open Admin control</button>' : '') +
+    (Owner.ok ? '<button class="btn s" type="button" data-a="own" style="justify-self:center">Open as admin</button>' : '') +
     policyLinks() +
     '</form></div>';
   setMode(me.mode || 'emp');

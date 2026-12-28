@@ -40,8 +40,10 @@ try {
   await signIn('A1', 'start', 'admin');
   must((await page.locator('.tile').count()) >= 5, 'admin home opens');
   for (const tab of ['sched', 'tasks', 'req', 'ppl', 'main']) { await page.click(`#tabs [data-v=${tab}]`); await page.waitForTimeout(150); }
-  await page.click('.tile:has-text("Admin control")');
-  must((await page.locator('#main .res').count()) >= 2, 'admin control lists people');
+  await page.click('[data-a=more]');
+  await page.click('[data-a=ctl]');
+  await page.waitForTimeout(400);
+  must((await page.locator('#main .res').count()) >= 2, 'passwords can be reset from Settings');
   await page.click('#tabs [data-v=sched]');
   await page.click('[data-a=edit] >> nth=0');
   await page.click('.pk button >> nth=1');
