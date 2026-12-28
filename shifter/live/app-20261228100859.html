@@ -1196,6 +1196,7 @@ table.k tbody th {
 .sheet {
   background: var(--bg);
   width: 100%;
+  min-width: 0;
   max-width: 560px;
   max-height: 93dvh;
   border-radius: 3px 3px 0 0;
@@ -1233,6 +1234,10 @@ table.k tbody th {
   overflow: auto;
   padding: 4px 16px 20px;
   overscroll-behavior: contain;
+}
+.sheet .row.n > .in {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .sheet > footer {
   padding: 11px 16px calc(12px + env(safe-area-inset-bottom));
@@ -1656,6 +1661,38 @@ table.k tbody th {
   }
 }
 
+.off {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--s2);
+  box-shadow: var(--sh);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.off span {
+  flex: 1;
+}
+.ib.spin svg {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast {
+  width: max-content;
+  max-width: min(420px, 92vw);
+}
+
+.sheet > footer {
+  flex-wrap: wrap;
+}
+
 </style>
 </head>
 <body class="intro-on">
@@ -1714,6 +1751,8 @@ const I = (n) =>
     chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
     find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>',
     out: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/>',
+    sync: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4.500H15"/>',
     more: '<path d="M5 7h14M5 12h14M5 17h14"/>',
     l: '<path d="M14 6l-6 6 6 6"/>',
     r: '<path d="M10 6l6 6-6 6"/>',
@@ -1780,6 +1819,17 @@ const get = (c, k) => {
       .filter((k) => db[c][k].v)
       .map((k) => [k, db[c][k].v]);
 let undoL = [];
+// Deleting messages leaves only a blank marker (a random code), so a phone that was offline can't bring them back.
+// Sync.squash then drops the older saved versions that still held them.
+function eraseMsgs(ids) {
+  if (!isUltra()) return;
+  undoL = [];
+  me.purge = 1;
+  saveMe();
+  put(ids.map((id) => ['msgs', id, null]));
+  render();
+  toast(Sync.tok ? 'Deleted for good' : 'Deleted from this device');
+}
 function put(changes, label) {
   // [[collection, key, value|null], …]
   const was = changes.map(([c, k]) => [c, k, get(c, k)]);
@@ -2089,7 +2139,8 @@ function render() {
   if (!boss) U.view = 'emp';
   const ad = U.view === 'admin',
     tabs = ad ? ATABS : ETABS;
-  if (!tabs.some((t) => t[0] === U.tab)) U.tab = tabs[0][0];
+  const ctl = ad && U.tab === 'ctl' && isUltra();
+  if (!ctl && !tabs.some((t) => t[0] === U.tab)) U.tab = tabs[0][0];
   $('view').hidden = !boss;
   $('view').innerHTML =
     '<div class="seg"><button data-a="view" data-v="admin"' +
@@ -2106,7 +2157,7 @@ function render() {
   }
   tabs.forEach((t, i) => {
     const b = N.children[i],
-      on = U.tab === t[0],
+      on = U.tab === t[0] || (ctl && t[0] === 'main'),
       n = t[0] === 'req' ? newMsgs() : t[0] === 'call' ? replies() : 0,
       d = b.querySelector('.bdg');
     b.classList.toggle('on', on);
@@ -2114,10 +2165,16 @@ function render() {
     if (d && +d.textContent !== n) d.remove();
     if (n && !b.querySelector('.bdg')) b.insertAdjacentHTML('beforeend', '<span class="bdg">' + n + '</span>');
   });
-  const S = { main: hub, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
+  const S = { main: hub, ctl: control, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
   const [t, sub, html, btns] = S();
   $('top').innerHTML =
-    '<div class="sp"><h1>' + t + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (btns || ib('more', 'more', 'Settings'));
+    '<div class="sp"><h1>' +
+    t +
+    '</h1>' +
+    (sub ? '<p>' + sub + '</p>' : '') +
+    '</div>' +
+    ib('sync', 'sync', 'Refresh') +
+    (btns || ib('more', 'more', 'Settings'));
   const f = document.activeElement && document.activeElement.id,
     sel = f && document.activeElement.selectionStart;
   $('main').innerHTML = html;
@@ -2173,7 +2230,8 @@ function hub() {
   return [
     (hr < 12 ? 'Good morning, ' : hr < 18 ? 'Good afternoon, ' : 'Good evening, ') + esc(p.nick),
     fD(t),
-    '<p class="hm" style="margin-bottom:14px">' +
+    offNote(1) +
+      '<p class="hm" style="margin-bottom:14px">' +
       (on.length ? '<b>' + on.length + ' on shift now:</b> ' + esc(on.map((x) => x.nick).join(', ')) : 'No one is on shift right now.') +
       '</p><div class="tiles">' +
       tile(
@@ -2202,7 +2260,8 @@ function hub() {
         'My schedule',
         s ? (s.on ? 'On shift until ' + T(s.c.e) : (s.d === t ? 'Today' : DOW[dow(s.d)]) + ', ' + T(s.c.s)) : 'Workforce mode',
       ) +
-      tile('export', '', 5, 'out', 'Save or share', 'Picture or CSV') +
+      tile('export', '', 5, 'out', 'Save or share', 'Picture, Excel or CSV') +
+      (isUltra() ? tile('go', 'ctl', 2, 'lock', 'Admin control', 'Reset passwords') : '') +
       '</div>',
   ];
 }
@@ -2225,6 +2284,26 @@ const ib = (a, i, l) => '<button class="ib" data-a="' + a + '" aria-label="' + l
     '" value="' +
     esc(U.q) +
     '" autocomplete="off"></div>';
+// shown wherever people rely on messages while this device is not sharing data
+const offNote = (ad) => {
+  if (Sync.st === 'live') return '';
+  const none = Sync.st === 'none' || !Sync.portal,
+    t = !Sync.portal
+      ? 'This is a preview. Nothing here reaches other devices.'
+      : none
+        ? ad
+          ? 'Shifter isn’t connected yet, so messages and changes from other devices can’t reach you.' +
+            (isUltra() ? '' : ' Ask an ultra admin to connect it.')
+          : 'Shifter isn’t connected yet, so messages can’t reach your admin. They go out by themselves once it is.'
+        : 'No connection right now. ' + (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
+  return (
+    '<div class="off"><span>' +
+    t +
+    '</span>' +
+    (ad && none && Sync.portal && isUltra() ? '<button class="btn s" data-a="more">Connect</button>' : '') +
+    '</div>'
+  );
+};
 const adBtns = () => ib('export', 'out', 'Save as picture or CSV') + ib('more', 'more', 'Settings');
 
 // ---- admin: schedule
@@ -2586,7 +2665,11 @@ function msgCard(id, m, ad) {
     '</b>' +
     (ad
       ? '<span class="pill ' + (KIND[m.type] || 'g') + '">' + esc(m.type) + '</span>'
-      : '<span class="pill ' + (m.st === 'new' ? 'g' : '') + '">' + (m.st === 'new' ? 'Sent' : 'Seen by admin') + '</span>') +
+      : '<span class="pill ' +
+        (m.st !== 'new' ? '' : Sync.sent(m) ? 'g' : 'r') +
+        '">' +
+        (m.st !== 'new' ? 'Seen by admin' : Sync.sent(m) ? 'Sent' : 'Not sent yet') +
+        '</span>') +
     '<span class="sp"></span><span class="mut sm">' +
     ago(m.at) +
     '</span></div><p>' +
@@ -2608,6 +2691,7 @@ function msgCard(id, m, ad) {
             (m.type === 'Sick' ? 'SL' : 'Absent') +
             ' on schedule</button>'
           : '') +
+        (isUltra() ? '<button class="btn s d" data-a="m-del" data-v="' + id + '">Delete</button>' : '') +
         '</div>'
       : '') +
     '</div>'
@@ -2620,14 +2704,62 @@ function req() {
     'Requests',
     n ? n + ' new' : 'Nothing new',
     '<div class="nar">' +
+      offNote(1) +
       (l.length
         ? l
             .slice(0, 80)
             .map((x) => msgCard(x[0], x[1], 1))
             .join('')
         : '<div class="empty">Late, absent and other messages from employees show here.</div>') +
+      (isUltra() && l.length ? '<button class="btn s d" data-a="m-wipe" style="margin-top:8px">Delete all history</button>' : '') +
       '</div>',
     '',
+  ];
+}
+
+// ---- admin: control. Reset anyone's password; opens without a password from the owner's own file
+function control() {
+  const q = low(U.q),
+    own = list('auth').map((x) => x[0]),
+    base = q
+      ? findP(q, new Set())
+      : list('roles')
+          .filter((x) => (x[1].role || x[1].access) && get('people', x[0]))
+          .map((x) => person(x[0]))
+          .concat(own.filter((id) => !(role(id).role || role(id).access) && get('people', id)).map(person))
+          .sort(byOrd),
+    row = (p) =>
+      '<div class="res"><div><b>' +
+      esc(p.name) +
+      '</b><small>' +
+      esc(p.eid || 'EID needed') +
+      ' · ' +
+      (get('auth', p.id) ? 'Own password' : 'Starting password') +
+      '</small></div>' +
+      (get('auth', p.id) && canReset(p.id) ? '<button class="btn s" data-a="ct-one" data-v="' + esc(p.id) + '">Reset</button>' : '') +
+      '</div>';
+  return [
+    'Admin control',
+    own.length
+      ? own.length + (own.length === 1 ? ' person uses' : ' people use') + ' their own password'
+      : 'Everyone uses the starting password',
+    '<div class="nar">' +
+      offNote(1) +
+      '<div class="card"><b>Starting password: ' +
+      esc(SHIFTER_SEED.first) +
+      '</b><p class="sm" style="margin:3px 0 12px">Everyone signs in with their EID and this password until they choose their own in Settings.</p><button class="btn s d" data-a="ct-all"' +
+      (own.some(canReset) ? '' : ' disabled') +
+      '>Reset everyone</button></div>' +
+      (SHIFTER_SEED.code
+        ? '<div class="card"><b>Team code: ' +
+          esc(SHIFTER_SEED.code) +
+          '</b><p class="sm" style="margin:3px 0 12px">The Play Store app asks for this once on each phone. Give it only to your team.</p><button class="btn s" data-a="ct-copy">Copy code</button></div>'
+        : '') +
+      '<div class="sec">Someone can’t sign in?</div>' +
+      search('Search all employees') +
+      base.map(row).join('') +
+      (base.length ? '' : '<div class="empty">No one matches “' + esc(U.q) + '”.</div>') +
+      '</div>',
   ];
 }
 
@@ -2658,7 +2790,7 @@ function ppl() {
       (m.src === 'csats'
         ? '<p class="sm" style="margin-bottom:10px">Shared with CSatS. Upload a roster in either app and the latest file is used in both.</p>'
         : '') +
-      '<button class="btn p" data-a="roster">Upload new roster</button>' +
+      '<div class="row"><button class="btn p" data-a="roster">Upload new roster</button><button class="btn" data-a="ro-x">Export Excel</button></div>' +
       (isAdmin() && Sync.portal && (Sync.tok || isUltra())
         ? '<div class="row" style="margin-top:10px">' +
           (me.csats
@@ -2729,7 +2861,7 @@ function personSheet() {
       '<button class="btn p" data-a="p-save">Done</button>',
   ];
 }
-const canReset = (id) => id !== me.who && person(id).eid && (isUltra() || (!role(id).access && isAdmin()));
+const canReset = (id) => (id !== me.who || (live && live.owner)) && person(id).eid && (isUltra() || (!role(id).access && isAdmin()));
 const setRole = (id, o, l) =>
   put([['roles', id, Object.assign({}, role(id), role(id).ord == null ? { ord: list('roles').length } : {}, o)]], l);
 
@@ -2815,7 +2947,7 @@ function myWeek() {
     '<div class="nar">' +
       wkBar() +
       week().map(dayRow).join('') +
-      '<div class="row n" style="margin-top:14px"><button class="btn p sp" data-a="my-png">Save as image</button><button class="btn sp" data-a="my-csv">Save CSV</button></div><button class="btn f" style="margin-top:9px" data-a="my-ics">Add to my phone’s calendar</button></div>',
+      '<div class="row n" style="margin-top:14px"><button class="btn p sp" data-a="my-png">Save as image</button><button class="btn sp" data-a="my-xls">Excel</button><button class="btn sp" data-a="my-csv">CSV</button></div><button class="btn f" style="margin-top:9px" data-a="my-ics">Add to my phone’s calendar</button></div>',
   ];
 }
 function notes() {
@@ -2883,7 +3015,9 @@ function call() {
   return [
     'Message admin',
     '',
-    '<div class="nar"><div class="kinds">' +
+    '<div class="nar">' +
+      offNote(0) +
+      '<div class="kinds">' +
       Object.keys(KIND)
         .map((k) => '<button data-a="kind" data-v="' + k + '"' + (U.kind === k ? ' class="on"' : '') + '>' + k + '</button>')
         .join('') +
@@ -2903,7 +3037,7 @@ function call() {
       (q ? 'Your message' : 'Reason (optional)') +
       '" aria-label="Message"></textarea><button class="btn p f" style="margin:10px 0 6px" data-a="send">Send to admin</button>' +
       (l.length
-        ? '<div class="sec">Sent</div>' +
+        ? '<div class="sec">Your messages</div>' +
           l
             .slice(0, 20)
             .map((x) => msgCard(x[0], x[1], 0))
@@ -2997,7 +3131,7 @@ const policyLinks = () =>
   '<nav class="pol" aria-label="Privacy and terms">' +
   [
     ['privacy-policy', 'Privacy policy'],
-    ['terms', 'Terms of use'],
+    ['terms', 'Terms of service'],
     ['delete-data', 'Delete my data'],
   ]
     .map((x) => '<a href="https://castelmei.com/Shifter/' + x[0] + '" target="_blank" rel="noopener">' + x[1] + '</a>')
@@ -3033,7 +3167,9 @@ function settings() {
       esc(p.name) +
       '</b><p class="mut sm" style="margin:2px 0 12px">EID ' +
       esc(p.eid) +
-      '</p><div class="row"><button class="btn s" data-a="pw-go">Change password</button><button class="btn s d" data-a="out">Sign out</button></div></div>' +
+      '</p><div class="row"><button class="btn s" data-a="pw-go">' +
+      (get('auth', me.who) ? 'Change password' : 'Choose your own password') +
+      '</button><button class="btn s d" data-a="out">Sign out</button></div></div>' +
       (!ad
         ? ''
         : '<div class="sec" >Shifts and colours</div>' +
@@ -3164,9 +3300,8 @@ const pT = (c) => (!c ? '' : work(c) ? T(c.s) + ' - ' + T(c.e) : txt(c)),
   hd = (d) => DOW[dow(d)] + ' ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(8),
   rdT = (p) => p.rd.map((i) => DOW[i]).join(' - '),
   HOLK = (c) => c && (c.k === 'NY' || c.k === 'HOL');
-function schedPic() {
-  const ps = team().filter((p) => !U.role || p.role === U.role),
-    w = week(),
+function schedCells(ps) {
+  const w = week(),
     night = (s) => (s + 720) % 1440,
     usual = ps.map((p) => {
       const n = {};
@@ -3224,10 +3359,13 @@ function schedPic() {
       C.push({ x: w1 + w2 + j * cw, y, w: cw, t: pT(c), bg: bg(c, i) });
     });
   });
-  return paint(w1 + w2 + cw * 7, RH * (ps.length + 1), C);
+  return [w1 + w2 + cw * 7, RH * (ps.length + 1), C];
 }
+const shown = () => team().filter((p) => !U.role || p.role === U.role),
+  schedPic = () => paint(...schedCells(shown())),
+  taskPic = () => paint(...taskCells());
 const tT = (a) => (!a ? '' : a.x ? 'X' : person(a.p).nick);
-function taskPic() {
+function taskCells() {
   const L = tasks()
       .map((t) => ({ t, c: week().filter((d) => runs(t, d)) }))
       .filter((x) => x.c.length),
@@ -3263,7 +3401,7 @@ function taskPic() {
     });
     y += RH * (t.len + 1);
   });
-  return paint(W, Math.max(y, RH), C);
+  return [W, Math.max(y, RH), C];
 }
 const csv = (rows) =>
   new Blob(
@@ -3409,6 +3547,14 @@ async function dl(name, blob) {
     }
     return;
   }
+  // inside an app made with instApped: hand the file straight to Android, which puts it in Downloads and says so
+  if (window.CastelApp && CastelApp.saveBase64File) {
+    const r = new FileReader();
+    r.onload = () => CastelApp.saveBase64File(r.result, name);
+    r.onerror = () => toast('Could not save here');
+    r.readAsDataURL(blob);
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -3420,6 +3566,9 @@ async function dl(name, blob) {
 }
 const png = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(Error('too large'))), 'image/png')),
   fonts = () => Promise.all(['400', '700'].map((w) => document.fonts.load(w + ' 15px ShifterPic'))).catch(() => {});
+// file names follow the source files: What_ePerformax_MM.DD.YYYY
+const md = (d) => d.slice(5, 7) + '.' + d.slice(8) + '.' + d.slice(0, 4),
+  fileName = (what, ext, who) => what + '_' + (who || 'ePerformax') + '_' + md(U.wk) + '-' + md(add(U.wk, 6)) + '.' + ext;
 let ex = 'sched',
   exB = null;
 function exportSheet() {
@@ -3435,8 +3584,9 @@ function exportSheet() {
         ? '<label class="sw"><input type="checkbox" data-c="plain"' +
           (U.plain ? '' : ' checked') +
           '><span>A colour for each schedule</span></label>'
-        : ''),
-    '<button class="btn" data-a="ex-csv">CSV</button><button class="btn" data-a="ex-copy">Copy</button><button class="btn p" data-a="ex-png">Save picture</button>',
+        : '') +
+      '<button class="btn f" data-a="ro-x">Export the whole roster (Excel)</button>',
+    '<button class="btn p" style="flex-basis:100%" data-a="ex-png">Save picture</button><button class="btn" data-a="ex-xls">Excel</button><button class="btn" data-a="ex-csv">CSV</button><button class="btn" data-a="ex-copy">Copy</button>',
     1,
   ];
 }
@@ -3555,7 +3705,7 @@ function rosterRows(sheets) {
         name = g('name');
       if (!name) return;
       if (!id || !/\d/.test(id)) {
-        skip++;
+        if (!/^offboard/i.test(s.name || '')) skip++;
         return;
       }
       if (/^offboard/i.test(s.name || '')) {
@@ -3575,6 +3725,11 @@ function rosterRows(sheets) {
       if (g('full')) v.full = g('full');
       if (rd.length) v.rd = rd;
       out[id] = v;
+      ['mail', 'dept', 'wave', 'job'].forEach((k) => {
+        const x = g(k === 'mail' ? 'email' : k);
+        if (x) v[k] = x;
+      });
+      if (/^(production|leave|training)$/i.test(s.name || '')) v.group = s.name.trim();
       extra[id] = [/^(production|leave|training)$/i.test(s.name || '') ? s.name.trim() : '', g('email'), g('dept'), g('wave'), g('job')];
     });
   });
@@ -3606,7 +3761,12 @@ async function uploadRoster(file) {
         );
       if (same(w) !== same(out[id])) {
         ch.push(['people', id, out[id]]);
-        w ? up++ : nw++;
+        if (!w) nw++;
+        else if (
+          ['name', 'coach', 'site', 'lob', 'full'].some((k) => (w[k] || '') !== (out[id][k] || '')) ||
+          String(w.rd || '') !== String(out[id].rd || '')
+        )
+          up++;
       }
     });
     const used = new Set(list('shifts').map((x) => x[0].slice(0, x[0].lastIndexOf('|'))));
@@ -3644,6 +3804,7 @@ async function uploadRoster(file) {
           ch.push(['meta', 'rosterOut', { at, by: person(me.who).name, file: file.name, rows, off }]);
         }
         put(ch);
+        if (/\.xlsx$/i.test(file.name)) Book.keep(file, at).catch(() => {});
         render();
         if (!shared) toast('Employee list updated');
         else if (!me.csats) toast('Updated here. CSatS gets it when a linked device opens Shifter.');
@@ -3655,7 +3816,511 @@ async function uploadRoster(file) {
   }
 }
 
-// sign in: EID and password. Everyone starts with the starting password (SHIFTER_SEED.first, kept encrypted) and chooses their own at the first sign-in
+// Excel files. The schedule is written from the same cells as the picture. The roster export starts from the real roster workbook that was
+// last uploaded and only changes cells that differ, so sheets, columns, formulas, pivots, filters and styles stay exactly as in the source.
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xe = (s) =>
+    String(s)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+      .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]),
+  colA = (n) => (n >= 26 ? colA(Math.floor(n / 26) - 1) : '') + String.fromCharCode(65 + (n % 26)),
+  colN = (a) => [...a].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1,
+  XHEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',
+  NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+  zipOut = (z) => z.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: XLSX });
+async function saveXlsx(name, sheets) {
+  toast('Preparing…');
+  try {
+    await dl(name, new Blob([await makeXlsx(sheets)], { type: XLSX }));
+  } catch (e) {
+    toast('Could not make the Excel file: ' + e.message);
+  }
+}
+async function makeXlsx(sheets) {
+  // sheets: [[name, [width, height, cells]]], cells as painted by paint()
+  const z = new SchedZip(),
+    fonts = [],
+    fills = [],
+    xfs = [],
+    idx = (l, x) => (l.includes(x) ? l.indexOf(x) : l.push(x) - 1),
+    argb = (c) => 'FF' + (c.length === 4 ? [...c.slice(1)].map((x) => x + x).join('') : c.slice(1)).toUpperCase(),
+    style = (q) => {
+      const f = idx(
+          fonts,
+          '<font>' +
+            (q.b ? '<b/>' : '') +
+            '<sz val="11"/><color rgb="' +
+            argb(q.fg || '#000') +
+            '"/><name val="Aptos Narrow"/><family val="2"/></font>',
+        ),
+        p = idx(
+          fills,
+          '<fill><patternFill patternType="solid"><fgColor rgb="' +
+            argb(q.bg || '#fff') +
+            '"/><bgColor indexed="64"/></patternFill></fill>',
+        );
+      return (
+        idx(
+          xfs,
+          '<xf numFmtId="0" fontId="' +
+            (f + 1) +
+            '" fillId="' +
+            (p + 2) +
+            '" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' +
+            (q.l ? 'left' : 'center') +
+            '"/></xf>',
+        ) + 1
+      );
+    };
+  sheets.forEach(([, [, , C]], n) => {
+    const xs = Array.from(new Set(C.flatMap((q) => [q.x, q.x + q.w]))).sort((a, b) => a - b),
+      rows = {},
+      merge = [];
+    C.forEach((q) => {
+      const r = Math.round(q.y / RH) + 1,
+        a = xs.indexOf(q.x),
+        b = xs.indexOf(q.x + q.w) - 1,
+        s = style(q);
+      rows[r] = rows[r] || {};
+      for (let i = a; i <= b; i++)
+        rows[r][i] =
+          '<c r="' +
+          colA(i) +
+          r +
+          '" s="' +
+          s +
+          '"' +
+          (i === a && q.t ? ' t="inlineStr"><is><t xml:space="preserve">' + xe(q.t) + '</t></is></c>' : '/>');
+      if (b > a) merge.push('<mergeCell ref="' + colA(a) + r + ':' + colA(b) + r + '"/>');
+    });
+    z.file(
+      'xl/worksheets/sheet' + (n + 1) + '.xml',
+      XHEAD +
+        '<worksheet xmlns="' +
+        NS +
+        '"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"' +
+        (n ? '' : ' tabSelected="1"') +
+        '/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' +
+        xs
+          .slice(1)
+          .map((x, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + ((x - xs[i]) / 7).toFixed(2) + '" customWidth="1"/>')
+          .join('') +
+        '</cols><sheetData>' +
+        Object.keys(rows)
+          .map(Number)
+          .sort((a, b) => a - b)
+          .map(
+            (r) =>
+              '<row r="' +
+              r +
+              '">' +
+              Object.keys(rows[r])
+                .map(Number)
+                .sort((a, b) => a - b)
+                .map((i) => rows[r][i])
+                .join('') +
+              '</row>',
+          )
+          .join('') +
+        '</sheetData>' +
+        (merge.length ? '<mergeCells count="' + merge.length + '">' + merge.join('') + '</mergeCells>' : '') +
+        '<pageSetup orientation="' +
+        (n ? 'portrait' : 'landscape') +
+        '" fitToHeight="0"/></worksheet>',
+    );
+  });
+  const side = (s) => '<' + s + ' style="thin"><color auto="1"/></' + s + '>';
+  z.file(
+    'xl/styles.xml',
+    XHEAD +
+      '<styleSheet xmlns="' +
+      NS +
+      '"><fonts count="' +
+      (fonts.length + 1) +
+      '"><font><sz val="11"/><name val="Aptos Narrow"/><family val="2"/></font>' +
+      fonts.join('') +
+      '</fonts><fills count="' +
+      (fills.length + 2) +
+      '"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+      fills.join('') +
+      '</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>' +
+      ['left', 'right', 'top', 'bottom'].map(side).join('') +
+      '<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' +
+      (xfs.length + 1) +
+      '"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      xfs.join('') +
+      '</cellXfs></styleSheet>',
+  );
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    pk = 'http://schemas.openxmlformats.org/package/2006/';
+  z.file(
+    'xl/workbook.xml',
+    XHEAD +
+      '<workbook xmlns="' +
+      NS +
+      '" xmlns:r="' +
+      rel +
+      '"><sheets>' +
+      sheets.map(([n], i) => '<sheet name="' + xe(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') +
+      '</sheets></workbook>',
+  );
+  z.file(
+    'xl/_rels/workbook.xml.rels',
+    XHEAD +
+      '<Relationships xmlns="' +
+      pk +
+      'relationships">' +
+      sheets
+        .map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + rel + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>')
+        .join('') +
+      '<Relationship Id="rId' +
+      (sheets.length + 1) +
+      '" Type="' +
+      rel +
+      '/styles" Target="styles.xml"/></Relationships>',
+  );
+  z.file(
+    '_rels/.rels',
+    XHEAD +
+      '<Relationships xmlns="' +
+      pk +
+      'relationships"><Relationship Id="rId1" Type="' +
+      rel +
+      '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  );
+  z.file(
+    '[Content_Types].xml',
+    XHEAD +
+      '<Types xmlns="' +
+      pk +
+      'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' +
+      XLSX +
+      '.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      sheets
+        .map(
+          (_, i) =>
+            '<Override PartName="/xl/worksheets/sheet' +
+            (i + 1) +
+            '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>',
+        )
+        .join('') +
+      '</Types>',
+  );
+  return zipOut(z);
+}
+
+// the roster workbook stays on the device where it was uploaded. Sharing it with other devices (encrypted) is off unless SHIFTER_SEED.book is set
+const Book = {
+  async keep(file, at) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    await kv('readwrite', (s) => s.put({ name: file.name, at, buf }, 'book'));
+    if (!SHIFTER_SEED.book) return;
+    put([['meta', 'rosterSrc', { name: file.name, at }]]);
+    me.srcUp = at; // sent with the next successful sync
+    saveMe();
+  },
+  async source() {
+    const m = get('meta', 'rosterSrc'),
+      mine = await kv('readonly', (s) => s.get('book')).catch(() => null);
+    if (mine && mine.buf && mine.buf.byteLength && (!m || mine.at >= m.at)) return mine;
+    if (m && Sync.tok) {
+      const r = await Sync.api('/contents/data/roster-file.enc?ref=shifter-data', { headers: { Accept: 'application/vnd.github.raw' } });
+      if (!r.ok)
+        throw Error(r.status === 404 ? 'the roster file is still being shared, try again in a minute' : 'GitHub answered ' + r.status);
+      const b = { name: m.name, at: m.at, buf: await Sync.openBytes(await r.arrayBuffer()) };
+      kv('readwrite', (s) => s.put(b, 'book')).catch(() => {});
+      return b;
+    }
+    if (window.SHIFTER_BOOK)
+      return { name: SHIFTER_SEED.file, at: 0, buf: Uint8Array.from(atob(window.SHIFTER_BOOK), (c) => c.charCodeAt(0)) };
+    if (!Sync.portal || !SHIFTER_SEED.book) throw Error('upload the roster file on this device first, under People');
+    const r = await fetch(Sync.portal.base + 'roster.enc', { cache: 'no-cache' });
+    if (!r.ok) throw Error('check your connection');
+    const b = { name: SHIFTER_SEED.file, at: 0, buf: await Sync.openBytes(await r.arrayBuffer()) };
+    if (!mine) kv('readwrite', (s) => s.put(b, 'book')).catch(() => {});
+    return b;
+  },
+  name(n) {
+    const d = md(today()),
+      b = n.replace(/\.xlsx$/i, '').replace(/\s*\(\d+\)$/, ''),
+      x = /\d{1,2}[.\-_]\d{1,2}[.\-_]\d{2,4}/;
+    return (x.test(b) ? b.replace(x, d) : b + '_' + d) + '.xlsx';
+  },
+  async build() {
+    const src = await this.source(),
+      name = this.name(src.name),
+      z = await SchedZip.loadAsync(src.buf),
+      P = new DOMParser(),
+      raw = (n) => z.file(n).async('string'),
+      dom = async (n) => P.parseFromString(await raw(n), 'application/xml'),
+      sst = z.file('xl/sharedStrings.xml')
+        ? [...(await dom('xl/sharedStrings.xml')).getElementsByTagName('si')].map((s) =>
+            [...s.getElementsByTagName('t')]
+              .filter((t) => t.parentNode.nodeName !== 'rPh')
+              .map((t) => t.textContent)
+              .join(''),
+          )
+        : [],
+      rel = {},
+      un = document.createElement('textarea'),
+      plain = (s) => {
+        un.innerHTML = s;
+        return un.value;
+      };
+    [...(await dom('xl/_rels/workbook.xml.rels')).getElementsByTagName('Relationship')].forEach((r) => {
+      rel[r.getAttribute('Id')] = r.getAttribute('Target');
+    });
+    const COL = {
+        name: /^(agentname|agents?|ndrname|name)$/,
+        eid: /^(epxclock#?|eid|clock)$/,
+        coach: /^tlname$/,
+        mail: /^ndremail$/,
+        dept: /^department$/,
+        wave: /^wave$/,
+        site: /^location$/,
+        lob: /^lob$/,
+        job: /^role$/,
+        rest: /^restdays$/,
+        full: /^epxname$/,
+      },
+      norm = (s) => low(s).replace(/\s+/g, ''),
+      S = [];
+    for (const s of (await dom('xl/workbook.xml')).getElementsByTagName('sheet')) {
+      const label = s.getAttribute('name').trim();
+      if (!/^(production|leave|training|rewave pending|offboard)$/i.test(label)) continue;
+      const t = rel[s.getAttribute('r:id')],
+        path = t.startsWith('/') ? t.slice(1) : 'xl/' + t,
+        xml = await raw(path),
+        i = xml.indexOf('<sheetData>') + 11,
+        j = xml.indexOf('</sheetData>');
+      if (i < 11 || j < 0) continue;
+      const rows = (xml.slice(i, j).match(/<row [^>]*?\/>|<row [\s\S]*?<\/row>/g) || []).map((x) => {
+        const m = /^<row ([^>]*?)(\/?)>/.exec(x),
+          c = [];
+        (x.match(/<c [^>]*?\/>|<c [\s\S]*?<\/c>/g) || []).forEach((y) => {
+          c[colN(/r="([A-Z]+)/.exec(y)[1])] = y;
+        });
+        return { n: +/r="(\d+)"/.exec(m[1])[1], at: m[1], c };
+      });
+      const text = (y) => {
+          if (!y) return '';
+          const t = (/ t="(\w+)"/.exec(y) || [])[1],
+            v = (/<v>([\s\S]*?)<\/v>/.exec(y) || [])[1];
+          if (t === 's') return String(sst[+v] || '').trim();
+          if (t === 'inlineStr')
+            return plain((y.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map((q) => q.replace(/<[^>]+>/g, '')).join('')).trim();
+          return v == null ? '' : plain(v).trim();
+        },
+        hi = rows
+          .slice(0, 12)
+          .findIndex((r) => r.c.some((y) => COL.eid.test(norm(text(y)))) && r.c.some((y) => COL.name.test(norm(text(y)))));
+      if (hi < 0) continue;
+      const heads = Array.from(rows[hi].c, (y) => norm(text(y))),
+        ix = {};
+      Object.keys(COL).forEach((k) => {
+        ix[k] = heads.findIndex((h) => COL[k].test(h));
+      });
+      S.push({ label: low(label), path, xml, i, j, rows, hi, heads, ix, text, dirty: false });
+    }
+    const act = S.filter((s) => s.label !== 'offboard'),
+      off = S.find((s) => s.label === 'offboard'),
+      main = act.find((s) => s.label === 'production') || act[0];
+    if (!main) throw Error('the source file has no Production sheet');
+    const id = (s, r) => low(s.text(r.c[s.ix.eid]).replace(/\.0$/, '')),
+      num = (v) => /^[1-9]\d{0,14}$/.test(v),
+      make = (st, v, n) =>
+        '<c r="A1"' +
+        (st == null ? '' : ' s="' + st + '"') +
+        (v === '' || v == null
+          ? '/>'
+          : n
+            ? '><v>' + v + '</v></c>'
+            : ' t="inlineStr"><is><t xml:space="preserve">' + xe(v) + '</t></is></c>'),
+      sty = (y) => (/ s="(\d+)"/.exec(y || '') || [])[1],
+      where = {},
+      live = {};
+    list('people').forEach(([k, p]) => {
+      if (p.eid) live[low(p.eid)] = Object.assign({ key: k }, p);
+    });
+    // 1. cells that differ
+    act.forEach((s) =>
+      s.rows.slice(s.hi + 1).forEach((r) => {
+        const e = id(s, r),
+          p = live[e];
+        if (!e || where[e]) return;
+        where[e] = [s, r];
+        if (!p) return;
+        ['name', 'coach', 'mail', 'dept', 'wave', 'site', 'lob', 'job'].forEach((k) => {
+          const c = s.ix[k],
+            v = String(p[k] == null ? '' : p[k]).trim();
+          if (c < 0 || !v || s.text(r.c[c]) === v || /<f/.test(r.c[c] || '')) return;
+          r.c[c] = make(sty(r.c[c]), v, num(v));
+          s.dirty = true;
+        });
+      }),
+    );
+    // 2. rows that moved to another sheet, left the company, or are new
+    const last = (s) => s.rows.filter((r) => r.c.some((y) => /<v>|<is>/.test(y || ''))).pop(),
+      add = (s, v, from) => {
+        const l = last(s),
+          c = Array.from(s.heads, (h, i) => {
+            const st = sty(l && l !== s.rows[s.hi] ? l.c[i] : ''),
+              k = Object.keys(s.ix).find((q) => s.ix[q] === i);
+            if (from) {
+              const o = from[0].heads.indexOf(h),
+                y = h && o >= 0 ? from[1].c[o] : '';
+              if (y && /<v>|<is>/.test(y))
+                return y.replace(/<f[^>]*\/>|<f[\s\S]*?<\/f>/, '').replace(/ s="\d+"/, st == null ? '' : ' s="' + st + '"');
+              return make(st, h === 'offboarddate' && v.offAt ? Math.floor((v.offAt + 288e5) / 864e5) + 25569 : '', true);
+            }
+            if (k === 'rest') return make(st, (v.rd || []).map((d) => DOW[d]).join('-'));
+            const t = k ? String(v[k] == null ? '' : v[k]) : '';
+            return make(st, t, num(t));
+          });
+        const n = l.n + 1;
+        s.rows = s.rows.filter((r) => r.n <= l.n || r.c.some((y) => /<v>|<is>/.test(y || '')));
+        s.rows.push({ n, at: 'r="' + n + '"', c });
+        s.dirty = s.moved = true;
+      },
+      drop = (s, r) => {
+        s.gone = (s.gone || new Set()).add(r);
+        s.dirty = s.moved = true;
+      };
+    Object.entries(where).forEach(([e, [s, r]]) => {
+      const p = live[e],
+        o = get('meta', 'off:' + e);
+      if (!p && o && off) {
+        add(off, { offAt: o.at }, [s, r]);
+        drop(s, r);
+      } else if (p && p.group && s.label !== 'rewave pending' && low(p.group) !== s.label) {
+        const t = act.find((x) => x.label === low(p.group));
+        if (t) {
+          add(t, p, [s, r]);
+          drop(s, r);
+        }
+      }
+    });
+    Object.keys(live).forEach((e) => {
+      if (!where[e]) add(act.find((x) => x.label === low(live[e].group || 'production')) || main, live[e]);
+    });
+    const ch = S.filter((s) => s.dirty);
+    if (!ch.length) return { name, data: src.buf, changed: 0 };
+    ch.forEach((s) => {
+      if (s.gone) {
+        // formulas that borrow from a removed row get written out in full first
+        const sh = {};
+        s.rows.forEach((r) =>
+          r.c.forEach((y) => {
+            const m = y && /<f ([^>]*t="shared"[^>]*)>([^<]+)<\/f>/.exec(y);
+            if (m) sh[/si="(\d+)"/.exec(m[1])[1]] = [m[2], r.n];
+          }),
+        );
+        s.rows.forEach((r) =>
+          r.c.forEach((y, i) => {
+            const m = y && /<f ([^>]*t="shared"[^>]*?)(\/>|>[^<]*<\/f>)/.exec(y);
+            if (!m) return;
+            const [f, n] = sh[/si="(\d+)"/.exec(m[1])[1]] || [];
+            r.c[i] = y.replace(m[0], f ? '<f>' + f.replace(new RegExp('\\b([A-Z]{1,3})' + n + '\\b', 'g'), '$1' + r.n) + '</f>' : '');
+          }),
+        );
+        let n = 0;
+        const keep = s.rows.filter((r) => !s.gone.has(r)),
+          gap = s.rows.filter((r) => s.gone.has(r)).map((r) => r.n);
+        keep.forEach((r) => {
+          n = r.n - gap.filter((g) => g < r.n).length;
+          if (n !== r.n)
+            r.c = r.c.map((y) =>
+              (y || '').replace(
+                /<f([^>]*)>([^<]+)<\/f>/,
+                (_, a, f) => '<f' + a + '>' + f.replace(new RegExp('\\b([A-Z]{1,3})' + r.n + '\\b', 'g'), '$1' + n) + '</f>',
+              ),
+            );
+          r.n = n;
+        });
+        s.rows = keep;
+      }
+      const end = s.rows.reduce((a, r) => Math.max(a, r.n), 1),
+        body = s.rows
+          .map(
+            (r) =>
+              '<row ' +
+              r.at.replace(/r="\d+"/, 'r="' + r.n + '"') +
+              '>' +
+              Array.from(r.c, (y, i) => (y ? y.replace(/r="[A-Z]+\d+"/, 'r="' + colA(i) + r.n + '"') : '')).join('') +
+              '</row>',
+          )
+          .join('');
+      let xml = s.xml.slice(0, s.i) + body + s.xml.slice(s.j);
+      if (s.moved)
+        xml = xml
+          .replace(/(<dimension ref="[A-Z]+\d+:[A-Z]+)\d+/, '$1' + end)
+          .replace(/(<autoFilter ref="[A-Z]+\d+:[A-Z]+)\d+/, '$1' + end);
+      s.end = end;
+      z.file(s.path, xml);
+    });
+    if (ch.some((s) => s.moved)) {
+      let wb = await raw('xl/workbook.xml');
+      ch.filter((s) => s.moved).forEach((s) => {
+        wb = wb.replace(new RegExp('(_FilterDatabase"[^>]*>' + s.label + '!\\$[A-Z]+\\$\\d+:\\$[A-Z]+\\$)\\d+', 'i'), '$1' + s.end);
+      });
+      z.file('xl/workbook.xml', wb);
+    }
+    if (ch.some((s) => s.gone) && z.file('xl/calcChain.xml')) {
+      // Excel rebuilds this list by itself
+      z.remove('xl/calcChain.xml');
+      z.file('[Content_Types].xml', (await raw('[Content_Types].xml')).replace(/<Override [^>]*calcChain[^>]*\/>/, ''));
+      z.file('xl/_rels/workbook.xml.rels', (await raw('xl/_rels/workbook.xml.rels')).replace(/<Relationship [^>]*calcChain[^>]*\/>/, ''));
+    }
+    for (const f of Object.keys(z.files).filter((n) => /pivotCacheDefinition\d+\.xml$/.test(n))) {
+      const x = await raw(f);
+      if (!/refreshOnLoad=/.test(x)) z.file(f, x.replace('<pivotCacheDefinition ', '<pivotCacheDefinition refreshOnLoad="1" ')); // the Summary counts again when opened
+    }
+    return { name, data: await zipOut(z), changed: ch.length };
+  },
+};
+
+// sign in: EID and password. Everyone starts with the starting password (SHIFTER_SEED.first, kept encrypted) and can choose their own in Settings.
+// A person without an 'auth' record uses the starting password, so resetting someone means removing that record.
+// RESET_AT: passwords chosen before this moment no longer count, on any device. Raise it to reset everyone in a release.
+const RESET_AT = 1798423308961;
+function applyReset() {
+  const old = Object.keys(db.auth).filter((k) => db.auth[k].v && db.auth[k].u < RESET_AT);
+  if (!old.length) return;
+  old.forEach((k) => (db.auth[k] = { v: null, u: RESET_AT }));
+  Sync.dirty.add('auth');
+  save(['auth']);
+  Sync.soon();
+}
+function resetPw(ids, who) {
+  put(ids.filter(canReset).map((id) => ['auth', id, null]));
+  if (live && live.owner) live.u = stamp(live.id);
+  render();
+  toast(
+    who +
+      ': password is ' +
+      SHIFTER_SEED.first +
+      ' again' +
+      (Sync.portal && Sync.st !== 'live' ? ' on this device. Others follow once connected.' : ''),
+  );
+}
+// the owner's own file carries a secret that opens Admin control without a password
+const Owner = {
+  ok: false,
+  async check() {
+    const s = Sync.portal && Sync.portal.owner;
+    if (!s || !SHIFTER_SEED.ownerKey) return;
+    this.ok = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))) === SHIFTER_SEED.ownerKey;
+  },
+};
+function openOwner() {
+  if (!Owner.ok) return;
+  live = { id: SHIFTER_SEED.owner, u: stamp(SHIFTER_SEED.owner), owner: 1 };
+  open(live.id);
+  U.view = my.view = 'admin';
+  U.tab = 'ctl';
+  saveMe();
+  render();
+}
 const b64 = (u) => btoa(String.fromCharCode(...u)),
   hash = async (pw, salt) => {
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -3686,8 +4351,7 @@ const pwBad = (id, a, b) =>
       : a !== b
         ? 'The two passwords don’t match.'
         : '';
-let step = null,
-  tries = 0,
+let tries = 0,
   waitT = 0;
 const field = (id, l, t, x) => {
   const pw = t === 'password';
@@ -3733,37 +4397,28 @@ function login() {
     '<div class="login" id="lg" data-mode="' +
     (me.mode || 'emp') +
     '"><form id="lf" novalidate>' +
-    (step
-      ? '<div><h1>Hi, ' +
-        esc(person(step).nick) +
-        '</h1><p style="margin-top:4px">Choose your own password to finish.</p></div>' +
-        field('l1', 'New password', 'password', 'autocomplete="new-password"') +
-        field('l2', 'Type it again', 'password', 'autocomplete="new-password"')
-      : '<div><h1><img src="data:image/png;base64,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" alt="" width="44" height="44" style="vertical-align:-10px;margin-right:9px">Shifter</h1><p style="margin-top:4px" id="lm"></p></div><div class="seg w" role="group" aria-label="Sign in as">' +
-        Object.keys(MODE)
-          .map((k) => '<button type="button" data-a="l-mode" data-v="' + k + '">' + MODE[k][0] + '</button>')
-          .join('') +
-        '</div>' +
-        field(
-          'li',
-          'EID',
-          'text',
-          'autocomplete="username" autocapitalize="characters" spellcheck="false" value="' + esc(me.last || '') + '"',
-        ) +
-        field('lp', 'Password', 'password', 'autocomplete="current-password"') +
-        '<label class="sw" style="min-height:0"><input type="checkbox" id="lk"' +
-        (wide() ? '' : ' checked') +
-        '><span>Keep me signed in on this device</span></label>') +
+    ('<div><h1><img src="data:image/png;base64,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" alt="" width="44" height="44" style="vertical-align:-10px;margin-right:9px">Shifter</h1><p style="margin-top:4px" id="lm"></p></div><div class="seg w" role="group" aria-label="Sign in as">' +
+      Object.keys(MODE)
+        .map((k) => '<button type="button" data-a="l-mode" data-v="' + k + '">' + MODE[k][0] + '</button>')
+        .join('') +
+      '</div>' +
+      field(
+        'li',
+        'EID',
+        'text',
+        'autocomplete="username" autocapitalize="characters" spellcheck="false" value="' + esc(me.last || '') + '"',
+      ) +
+      field('lp', 'Password', 'password', 'autocomplete="current-password"') +
+      '<label class="sw" style="min-height:0"><input type="checkbox" id="lk"' +
+      (wide() ? '' : ' checked') +
+      '><span>Keep me signed in on this device</span></label>') +
     '<p class="er" id="le" role="alert"></p><button class="btn p f" type="submit">' +
-    (step ? 'Save and open Shifter' : 'Sign in') +
-    '</button>' +
-    (step
-      ? '<button class="btn s" type="button" data-a="l-back" style="justify-self:center">Back</button>'
-      : '<p class="sm">First time, or forgot your password? Ask an admin for the starting password.</p>') +
+    'Sign in</button><p class="sm">First time, or forgot your password? Ask an admin.</p>' +
+    (Owner.ok ? '<button class="btn s" type="button" data-a="own" style="justify-self:center">Open Admin control</button>' : '') +
     policyLinks() +
     '</form></div>';
-  if (!step) setMode(me.mode || 'emp');
-  if (wide()) $(step ? 'l1' : me.last ? 'lp' : 'li').focus();
+  setMode(me.mode || 'emp');
+  if (wide()) $(me.last ? 'lp' : 'li').focus();
 }
 const lerr = (t) => {
   $('le').textContent = t;
@@ -3776,19 +4431,6 @@ const lerr = (t) => {
 async function submitLogin() {
   const b = document.querySelector('#lf [type=submit]');
   if (b.disabled) return;
-  if (step) {
-    const e = pwBad(step, $('l1').value, $('l2').value);
-    if (e) {
-      lerr(e);
-      return;
-    }
-    b.disabled = true;
-    const id = step;
-    await setPw(id, $('l1').value);
-    step = null;
-    enter(id, login.keep);
-    return;
-  }
   const v = low($('li').value).replace(/\s/g, ''),
     pw = $('lp').value;
   if (!v || !pw) {
@@ -3805,10 +4447,6 @@ async function submitLogin() {
     if (Sync.portal && Sync.st !== 'none') {
       if (Sync.tok) await Promise.race([Sync.settled(), new Promise((r) => setTimeout(r, 7000))]);
       else await Sync.start();
-      if (Sync.st !== 'live' && Sync.st !== 'none' && !me.synced) {
-        lerr('Connect to the internet for the first sign-in on this device.');
-        return;
-      }
     }
     const hit = list('people').find((x) => low(x[1].eid) === v),
       ok = (await checkPw(hit ? hit[0] : '-', pw)) && hit;
@@ -3827,12 +4465,6 @@ async function submitLogin() {
     }
     login.keep = $('lk').checked;
     me.last = hit[1].eid;
-    if (!get('auth', hit[0])) {
-      step = hit[0];
-      snd('flip');
-      login();
-      return;
-    }
     enter(hit[0], login.keep);
   } catch (e) {
     lerr('Sign-in did not work: ' + e.message);
@@ -3879,7 +4511,7 @@ function resume() {
     try {
       s = JSON.parse(sessionStorage.getItem('shifter'));
     } catch (e) {}
-  if (s && get('people', s.id) && get('auth', s.id) && stamp(s.id) === s.u) {
+  if (s && get('people', s.id) && stamp(s.id) === s.u) {
     live = s;
     open(s.id);
   } else me.who = '';
@@ -3888,7 +4520,6 @@ function signOut(why) {
   me.who = '';
   me.sess = live = null;
   my = blank();
-  step = null;
   try {
     sessionStorage.removeItem('shifter');
   } catch (e) {}
@@ -3902,7 +4533,8 @@ function signOut(why) {
   if (why) toast(why);
 }
 const still = () => {
-  if (live && (!get('people', live.id) || stamp(live.id) !== live.u)) signOut('Your password was changed. Please sign in again.');
+  if (live && !live.owner && (!get('people', live.id) || stamp(live.id) !== live.u))
+    signOut('Your password was changed. Please sign in again.');
 };
 function changePw() {
   sheet(() => [
@@ -4298,6 +4930,11 @@ const Csats = {
           coach: v.tl || v.coach || '',
           site: v.location || '',
           lob: v.lob || '',
+          mail: v.email || '',
+          dept: v.department || '',
+          wave: v.wave || '',
+          job: v.role || '',
+          group: /^(production|leave|training)$/i.test(v.group || '') ? v.group : '',
           off: /offboard/i.test(v.group || '') || v.deleted === true,
         });
         return;
@@ -4327,19 +4964,21 @@ const Csats = {
           r = role(id);
         if (v.off) {
           if (w && !r.role && !r.access && !used.has(id)) {
-            ch.push(['people', id, null]);
+            ch.push(['people', id, null], ['meta', 'off:' + low(v.eid), { at: Csats.last() || Date.now() }]);
             gone++;
           }
           return;
         }
         n++;
         const x = Object.assign({}, w, { eid: w ? w.eid || v.eid : v.eid, name: v.name });
-        ['coach', 'site', 'lob'].forEach((k) => {
-          if (v[k]) x[k] = v[k];
+        ['coach', 'site', 'lob', 'mail', 'dept', 'wave', 'job', 'group'].forEach((k) => {
+          if (v[k]) x[k] = String(v[k]);
         });
-        if (!w || ['name', 'coach', 'site', 'lob'].some((k) => (w[k] || '') !== (x[k] || ''))) {
+        const diff = (l) => l.some((k) => (w[k] || '') !== (x[k] || ''));
+        if (!w || diff(['name', 'coach', 'site', 'lob', 'mail', 'dept', 'wave', 'job', 'group'])) {
           ch.push(['people', id, x]);
-          w ? up++ : nw++;
+          if (!w) nw++;
+          else if (diff(['name', 'coach', 'site', 'lob'])) up++;
         }
       });
     return { ch, nw, up, gone, n };
@@ -4552,6 +5191,14 @@ const Sync = {
       const R = (o && o[c]) || {},
         L = db[c];
       Object.keys(R).forEach((k) => {
+        if (c === 'msgs' && L[k] && !L[k].v !== !R[k].v) {
+          // a deleted message stays deleted, even if another device changed it later
+          if (L[k].v) {
+            L[k] = R[k];
+            ch = true;
+          } else if (R[k].u >= L[k].u) L[k] = { v: null, u: R[k].u + 1 };
+          return;
+        }
         if (!L[k] || R[k].u > L[k].u) {
           const was = L[k];
           L[k] = R[k];
@@ -4609,6 +5256,64 @@ const Sync = {
     await this.run(true);
     this.first = false;
   },
+  async sealBytes(u8) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)),
+      c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.k(), u8)),
+      b = new Uint8Array(12 + c.length);
+    b.set(iv);
+    b.set(c, 12);
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  },
+  async openBytes(buf) {
+    const b = new Uint8Array(buf);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await this.k(), b.subarray(12)));
+  },
+  // replace the data branch's past with one fresh commit of what is there now, so deleted messages are not in older versions
+  async squash() {
+    const ask = async (p, method, body) => {
+      const r = await this.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (!r.ok) throw Error('GitHub answered ' + r.status);
+      return r.json();
+    };
+    for (let i = 0; i < 6; i++) {
+      const head = (await ask('/git/ref/heads/shifter-data')).object.sha,
+        tree = (await ask('/git/commits/' + head)).tree.sha,
+        c = await ask('/git/commits', 'POST', { message: 'Shifter data', tree, parents: [] });
+      if ((await ask('/git/ref/heads/shifter-data')).object.sha !== head) continue; // someone just saved: start from theirs
+      await ask('/git/refs/heads/shifter-data', 'PATCH', { sha: c.sha, force: true });
+      this.etag = '';
+      return;
+    }
+    throw Error('GitHub is busy');
+  },
+  sent(m) {
+    return !!this.portal && m.at <= (me.sentTo || 0);
+  },
+  // the refresh button: connect if needed, fetch everything, and load a new version if there is one
+  async refresh() {
+    if (!this.portal) return 'Refreshed';
+    if (!this.tok) await this.start();
+    else {
+      this.etag = '';
+      await this.settled();
+    }
+    try {
+      const r = await fetch(this.portal.base + 'version.txt?t=' + Date.now(), { cache: 'no-store' }),
+        v = r.ok ? (await r.text()).trim() : '';
+      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.tok)) {
+        setTimeout(() => location.reload(), 700);
+        return 'Updating Shifter…';
+      }
+    } catch (e) {}
+    if (me.csats && (get('meta', 'roster') || {}).src === 'csats') await Csats.pull().catch(() => {});
+    return this.st === 'live'
+      ? 'Up to date'
+      : this.st === 'none'
+        ? 'Not connected yet, so only this device was refreshed'
+        : this.err || 'No connection';
+  },
   async settled() {
     if (this.busy) {
       while (this.busy) await new Promise((r) => setTimeout(r, 120));
@@ -4660,6 +5365,7 @@ const Sync = {
     }
     this.busy = true;
     let ch = false;
+    const t0 = Date.now();
     try {
       const D = 'shifter-data',
         r = await this.api('/commits/' + D, {
@@ -4709,6 +5415,39 @@ const Sync = {
         me.synced = 1;
         saveMe();
       }
+      if (!this.dirty.has('msgs')) {
+        // everything written before this round is now with the admins
+        const wait = list('msgs').some((x) => !this.sent(x[1]));
+        me.sentTo = t0;
+        if (wait) {
+          ch = true;
+          saveMe();
+        }
+      }
+      applyReset();
+      if (me.srcUp) {
+        // the roster workbook itself, for the Excel export on other devices
+        const b = await kv('readonly', (s) => s.get('book'));
+        if (b && b.buf) {
+          const p = '/contents/data/roster-file.enc',
+            l = await this.api('/contents/data?ref=' + D),
+            sha = l.ok ? ((await l.json()).find((x) => x.name === 'roster-file.enc') || {}).sha : undefined,
+            w = await this.api(p, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: 'Shifter: roster file', branch: D, content: await this.sealBytes(b.buf), sha }),
+            });
+          if (!w.ok) throw Error('GitHub answered ' + w.status);
+          this.etag = '';
+        }
+        delete me.srcUp;
+        saveMe();
+      }
+      if (me.purge && !this.dirty.size) {
+        await this.squash();
+        delete me.purge;
+        saveMe();
+      }
       migrate();
       still();
     } catch (e) {
@@ -4728,7 +5467,8 @@ const Sync = {
   },
   typing() {
     const a = document.activeElement;
-    return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q';
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    return [...document.querySelectorAll('main textarea')].some((x) => x.value); // half-written text is never thrown away
   },
   async connect(tok) {
     const r = await this.api('', {}, tok);
@@ -4887,6 +5627,33 @@ const A = {
       },
       1,
     ),
+  'm-del': (v) => {
+    const m = get('msgs', v);
+    if (!m || !isUltra()) return;
+    confirm2(
+      'Delete this message for good?',
+      person(m.from).name +
+        ', ' +
+        m.type +
+        (m.date ? ', ' + fd(m.date) : '') +
+        '. It disappears from every device, including the employee’s, and can’t be brought back.',
+      'Delete for good',
+      () => eraseMsgs([v]),
+    );
+  },
+  'm-wipe': () => {
+    const l = list('msgs').map((x) => x[0]);
+    if (!l.length || !isUltra()) return;
+    confirm2(
+      'Delete all history?',
+      (l.length === 1 ? '1 message' : 'All ' + l.length + ' messages') +
+        ' and replies' +
+        (newMsgs() ? ', including ' + newMsgs() + ' you haven’t answered,' : '') +
+        ' disappear from every device and can’t be brought back.',
+      'Delete all for good',
+      () => eraseMsgs(l),
+    );
+  },
   'm-mark': (v) => {
     const m = get('msgs', v);
     put(
@@ -4939,15 +5706,7 @@ const A = {
     closeSheet();
     render();
   },
-  'p-reset': () => {
-    const id = pe,
-      n = person(id).nick;
-    confirm2('Reset ' + n + '’s password?', n + ' will sign in with ' + SHIFTER_SEED.first + ' and choose a new password.', 'Reset', () => {
-      if (!canReset(id)) return;
-      put([['auth', id, null]]);
-      toast('Password reset to ' + SHIFTER_SEED.first);
-    });
-  },
+  'p-reset': () => A['ct-one'](pe),
   'p-save': () => {
     const n = $('pn').value.trim(),
       p = person(pe),
@@ -4997,7 +5756,29 @@ const A = {
     U.md = '';
     askNote();
     render();
-    toast('Sent to admin');
+    // say "sent" only once it really left this device
+    if (!Sync.tok) {
+      toast('Not sent yet. Shifter isn’t connected, so tell your admin another way for now.');
+      return;
+    }
+    toast('Sending…');
+    const end = Date.now() + 15000;
+    (async () => {
+      while (!Sync.sent(m) && Date.now() < end && Sync.st !== 'err') {
+        await Sync.settled();
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      toast(Sync.sent(m) ? 'Sent to admin' : 'Not sent yet. It goes out by itself when you’re back online.');
+      if (!Sync.typing()) render();
+    })();
+  },
+  sync: async (v, b) => {
+    if (b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    const t = await Sync.refresh();
+    b.classList.remove('spin');
+    if (!Sync.typing()) render();
+    toast(t);
   },
   'n-add': () => {
     const t = $('nt').value.trim(),
@@ -5037,8 +5818,8 @@ const A = {
     openExport();
   },
   'ex-png': async () =>
-    dl((ex === 'sched' ? 'Schedule ' : 'Tasks ') + U.wk + '.png', exB || (await png((ex === 'sched' ? schedPic : taskPic)()))),
-  'ex-csv': () => dl((ex === 'sched' ? 'Schedule ' : 'Tasks ') + U.wk + '.csv', csv(ex === 'sched' ? schedCsv() : taskCsv())),
+    dl(fileName(ex === 'sched' ? 'Schedule' : 'Workloads', 'png'), exB || (await png((ex === 'sched' ? schedPic : taskPic)()))),
+  'ex-csv': () => dl(fileName(ex === 'sched' ? 'Schedule' : 'Workloads', 'csv'), csv(ex === 'sched' ? schedCsv() : taskCsv())),
   'ex-copy': async () => {
     try {
       if (!exB) throw 0;
@@ -5053,10 +5834,57 @@ const A = {
   },
   'my-png': async () => {
     await fonts();
-    dl('My schedule ' + U.wk + '.png', await png(myPic()));
+    dl(fileName('Schedule', 'png', person(me.who).name), await png(myPic()));
   },
-  'my-csv': () => dl('My schedule ' + U.wk + '.csv', csv(myCsv())),
-  'my-ics': () => dl('My shifts ' + U.wk + '.ics', myIcs()),
+  'my-csv': () => dl(fileName('Schedule', 'csv', person(me.who).name), csv(myCsv())),
+  'my-ics': () => dl(fileName('Schedule', 'ics', person(me.who).name), myIcs()),
+  'my-xls': () => saveXlsx(fileName('Schedule', 'xlsx', person(me.who).name), [['Schedule', schedCells([person(me.who)])]]),
+  'ex-xls': () =>
+    saveXlsx(fileName('Schedule', 'xlsx'), [
+      ['Schedule', schedCells(shown())],
+      ['Workloads', taskCells()],
+    ]),
+  'ro-x': async (v, b) => {
+    if (!isAdmin() || b.disabled) return;
+    b.disabled = true;
+    toast('Preparing the roster…');
+    try {
+      const x = await Book.build();
+      await dl(x.name, new Blob([x.data], { type: XLSX }));
+    } catch (e) {
+      toast('Could not export the roster: ' + e.message);
+    }
+    b.disabled = false;
+  },
+  // ---- admin control
+  own: () => openOwner(),
+  'ct-one': (v) => {
+    const n = person(v).name;
+    if (!canReset(v)) return;
+    confirm2('Reset ' + n + '’s password?', 'They sign in with ' + SHIFTER_SEED.first + ' again, on any device.', 'Reset', () =>
+      resetPw([v], n),
+    );
+  },
+  'ct-all': () => {
+    const l = list('auth')
+      .map((x) => x[0])
+      .filter(canReset);
+    if (!isUltra() || !l.length) return;
+    confirm2(
+      'Reset everyone’s password?',
+      l.length + (l.length === 1 ? ' person goes' : ' people go') + ' back to ' + SHIFTER_SEED.first + ' and must sign in again.',
+      'Reset all',
+      () => resetPw(l, 'Everyone'),
+    );
+  },
+  'ct-copy': async () => {
+    try {
+      await navigator.clipboard.writeText(SHIFTER_SEED.code);
+      toast('Team code copied');
+    } catch (e) {
+      toast(SHIFTER_SEED.code);
+    }
+  },
   't-name': (v) =>
     ask('Name this shift', 'For example Openers', get('types', v).name, 'Save', (t) => {
       put([['types', v, Object.assign({}, get('types', v), { name: t })]]);
@@ -5097,10 +5925,6 @@ const A = {
     toast('Shifter now keeps its own list');
   },
   'pw-save': (v, b) => savePw(b),
-  'l-back': () => {
-    step = null;
-    login();
-  },
   'l-mode': setMode,
   eye: (v, b) => {
     const i = $(v),
@@ -5218,7 +6042,7 @@ document.addEventListener('click', (e) => {
   }
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && A[b.dataset.a]) {
-    if (!['l-back', 'l-mode', 'eye'].includes(b.dataset.a) && !me.who) return;
+    if (!['l-mode', 'eye', 'own'].includes(b.dataset.a) && !me.who) return;
     snd(SND[b.dataset.a] || 'tap');
     A[b.dataset.a](b.dataset.v, b);
   }
@@ -5393,11 +6217,16 @@ async function boot() {
     seed();
     save(Object.keys(GROUP));
   }
+  applyReset();
+  await Owner.check();
   if (!Sync.portal) migrate();
   await Promise.race([Sync.start(), new Promise((r) => setTimeout(r, 6000))]);
   if (Sync.st === 'none') migrate();
-  resume();
-  render();
+  if (Owner.ok) openOwner();
+  else {
+    resume();
+    render();
+  }
   setInterval(tick, 5000);
   setInterval(() => {
     if (me.who && (U.tab === 'home' || U.tab === 'main') && !Sync.typing() && !$('ov')) render();
@@ -5405,8 +6234,18 @@ async function boot() {
   if (Sync.portal) {
     const again = () => {
       if (document.hidden) return;
-      if (Sync.st === 'err' && !Sync.tok) Sync.start();
-      else Sync.run();
+      if (Sync.tok) {
+        Sync.run();
+        return;
+      }
+      // not connected yet: notice by itself when an admin connects
+      const was = Sync.st;
+      Sync.start().then(() => {
+        if (Sync.st !== was && me.who && !Sync.typing()) {
+          render();
+          reSheet();
+        }
+      });
     };
     setInterval(again, 25000);
     const cs = () => {
@@ -5428,6 +6267,10 @@ window.__S = {
     return my;
   },
   setPw,
+  Book,
+  makeXlsx,
+  schedCells,
+  taskCells,
   U,
   db,
   get,
