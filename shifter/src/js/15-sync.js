@@ -37,8 +37,12 @@ const Sync = {
     );
   },
   async enc(o) {
-    const z = new Uint8Array(
-        await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
+    // some random filler keeps every file large enough to be seen as binary (see file())
+    const pad = b64(crypto.getRandomValues(new Uint8Array(1500))),
+      z = new Uint8Array(
+        await new Response(
+          new Blob([JSON.stringify(Object.assign({ pad }, o))]).stream().pipeThrough(new CompressionStream('gzip')),
+        ).arrayBuffer(),
       ),
       iv = crypto.getRandomValues(new Uint8Array(12)),
       c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.k(), z)),
@@ -86,12 +90,23 @@ const Sync = {
       o.method ? 90000 : 25000,
     );
   },
+  // GitHub's contents service re-encodes very small files it takes for text, which breaks encrypted ones. The blob service returns exact bytes.
   async file(p, ref) {
     const r = await this.api('/contents/' + p + '?ref=' + ref);
     if (r.status === 404) return null;
     if (!r.ok) throw Error('GitHub answered ' + r.status);
     const j = await r.json();
-    return { sha: j.sha, data: await this.dec(j.content) };
+    try {
+      return { sha: j.sha, data: await this.dec(j.content) };
+    } catch (e) {
+      const b = await this.api('/git/blobs/' + j.sha);
+      if (!b.ok) throw Error('GitHub answered ' + b.status);
+      try {
+        return { sha: j.sha, data: await this.dec((await b.json()).content) };
+      } catch (x) {
+        throw Error('The shared file ' + p + ' can’t be opened with this version’s key.');
+      }
+    }
   },
   async write(p, ref, o, sha, msg, tok) {
     return this.api(
@@ -224,7 +239,7 @@ const Sync = {
     try {
       const r = await fetch(this.portal.base + 'version.txt?t=' + Date.now(), { cache: 'no-store' }),
         v = r.ok ? (await r.text()).trim() : '';
-      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.tok)) {
+      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.st === 'live')) {
         setTimeout(() => location.reload(), 700);
         return 'Updating Shifter…';
       }
@@ -265,7 +280,7 @@ const Sync = {
       Date.now() - touched < 15000 ||
       this.typing() ||
       this.busy ||
-      (this.dirty.size && this.tok) ||
+      (this.dirty.size && this.st === 'live') ||
       $('ov') ||
       document.querySelector('.ring') ||
       [...document.querySelectorAll('main textarea, main input[type=password]')].some((x) => x.value)
@@ -374,9 +389,9 @@ const Sync = {
       still();
     } catch (e) {
       this.st = 'err';
-      this.err = /fetch|network|abort/i.test(e.message)
+      this.err = /fetch|network|abort/i.test(e.message || e.name)
         ? 'No connection. Changes are kept here and sent when you are back online.'
-        : e.message;
+        : e.message || 'Something went wrong (' + e.name + ')';
       this.head = this.etag = '';
     }
     this.busy = false;
