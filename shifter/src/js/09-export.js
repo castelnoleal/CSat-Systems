@@ -285,6 +285,14 @@ async function dl(name, blob) {
     }
     return;
   }
+  // inside an app made with instApped: hand the file straight to Android, which puts it in Downloads and says so
+  if (window.CastelApp && CastelApp.saveBase64File) {
+    const r = new FileReader();
+    r.onload = () => CastelApp.saveBase64File(r.result, name);
+    r.onerror = () => toast('Could not save here');
+    r.readAsDataURL(blob);
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
