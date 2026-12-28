@@ -1067,6 +1067,26 @@ table.k tbody th {
     transform: translateY(-6px) rotate(1.6deg) scale(1.02);
   }
 }
+/* privacy and terms links */
+.pol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.pol a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pol a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 /* sign in */
 .login {
   max-width: 384px;
@@ -1176,6 +1196,7 @@ table.k tbody th {
 .sheet {
   background: var(--bg);
   width: 100%;
+  min-width: 0;
   max-width: 560px;
   max-height: 93dvh;
   border-radius: 3px 3px 0 0;
@@ -1213,6 +1234,10 @@ table.k tbody th {
   overflow: auto;
   padding: 4px 16px 20px;
   overscroll-behavior: contain;
+}
+.sheet .row.n > .in {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .sheet > footer {
   padding: 11px 16px calc(12px + env(safe-area-inset-bottom));
@@ -1636,6 +1661,34 @@ table.k tbody th {
   }
 }
 
+.off {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--s2);
+  box-shadow: var(--sh);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.off span {
+  flex: 1;
+}
+.ib.spin svg {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast {
+  width: max-content;
+  max-width: min(420px, 92vw);
+}
+
 </style>
 </head>
 <body class="intro-on">
@@ -1694,6 +1747,7 @@ const I = (n) =>
     chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
     find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>',
     out: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
+    sync: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4.500H15"/>',
     more: '<path d="M5 7h14M5 12h14M5 17h14"/>',
     l: '<path d="M14 6l-6 6 6 6"/>',
     r: '<path d="M10 6l6 6-6 6"/>',
@@ -1760,6 +1814,17 @@ const get = (c, k) => {
       .filter((k) => db[c][k].v)
       .map((k) => [k, db[c][k].v]);
 let undoL = [];
+// Deleting messages leaves only a blank marker (a random code), so a phone that was offline can't bring them back.
+// Sync.squash then drops the older saved versions that still held them.
+function eraseMsgs(ids) {
+  if (!isUltra()) return;
+  undoL = [];
+  me.purge = 1;
+  saveMe();
+  put(ids.map((id) => ['msgs', id, null]));
+  render();
+  toast(Sync.tok ? 'Deleted for good' : 'Deleted from this device');
+}
 function put(changes, label) {
   // [[collection, key, value|null], …]
   const was = changes.map(([c, k]) => [c, k, get(c, k)]);
@@ -2097,7 +2162,13 @@ function render() {
   const S = { main: hub, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
   const [t, sub, html, btns] = S();
   $('top').innerHTML =
-    '<div class="sp"><h1>' + t + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (btns || ib('more', 'more', 'Settings'));
+    '<div class="sp"><h1>' +
+    t +
+    '</h1>' +
+    (sub ? '<p>' + sub + '</p>' : '') +
+    '</div>' +
+    ib('sync', 'sync', 'Refresh') +
+    (btns || ib('more', 'more', 'Settings'));
   const f = document.activeElement && document.activeElement.id,
     sel = f && document.activeElement.selectionStart;
   $('main').innerHTML = html;
@@ -2153,7 +2224,8 @@ function hub() {
   return [
     (hr < 12 ? 'Good morning, ' : hr < 18 ? 'Good afternoon, ' : 'Good evening, ') + esc(p.nick),
     fD(t),
-    '<p class="hm" style="margin-bottom:14px">' +
+    offNote(1) +
+      '<p class="hm" style="margin-bottom:14px">' +
       (on.length ? '<b>' + on.length + ' on shift now:</b> ' + esc(on.map((x) => x.nick).join(', ')) : 'No one is on shift right now.') +
       '</p><div class="tiles">' +
       tile(
@@ -2205,6 +2277,26 @@ const ib = (a, i, l) => '<button class="ib" data-a="' + a + '" aria-label="' + l
     '" value="' +
     esc(U.q) +
     '" autocomplete="off"></div>';
+// shown wherever people rely on messages while this device is not sharing data
+const offNote = (ad) => {
+  if (Sync.st === 'live') return '';
+  const none = Sync.st === 'none' || !Sync.portal,
+    t = !Sync.portal
+      ? 'This is a preview. Nothing here reaches other devices.'
+      : none
+        ? ad
+          ? 'Shifter isn’t connected yet, so messages and changes from other devices can’t reach you.' +
+            (isUltra() ? '' : ' Ask an ultra admin to connect it.')
+          : 'Shifter isn’t connected yet, so messages can’t reach your admin. They go out by themselves once it is.'
+        : 'No connection right now. ' + (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
+  return (
+    '<div class="off"><span>' +
+    t +
+    '</span>' +
+    (ad && none && Sync.portal && isUltra() ? '<button class="btn s" data-a="more">Connect</button>' : '') +
+    '</div>'
+  );
+};
 const adBtns = () => ib('export', 'out', 'Save as picture or CSV') + ib('more', 'more', 'Settings');
 
 // ---- admin: schedule
@@ -2566,7 +2658,11 @@ function msgCard(id, m, ad) {
     '</b>' +
     (ad
       ? '<span class="pill ' + (KIND[m.type] || 'g') + '">' + esc(m.type) + '</span>'
-      : '<span class="pill ' + (m.st === 'new' ? 'g' : '') + '">' + (m.st === 'new' ? 'Sent' : 'Seen by admin') + '</span>') +
+      : '<span class="pill ' +
+        (m.st !== 'new' ? '' : Sync.sent(m) ? 'g' : 'r') +
+        '">' +
+        (m.st !== 'new' ? 'Seen by admin' : Sync.sent(m) ? 'Sent' : 'Not sent yet') +
+        '</span>') +
     '<span class="sp"></span><span class="mut sm">' +
     ago(m.at) +
     '</span></div><p>' +
@@ -2588,6 +2684,7 @@ function msgCard(id, m, ad) {
             (m.type === 'Sick' ? 'SL' : 'Absent') +
             ' on schedule</button>'
           : '') +
+        (isUltra() ? '<button class="btn s d" data-a="m-del" data-v="' + id + '">Delete</button>' : '') +
         '</div>'
       : '') +
     '</div>'
@@ -2600,12 +2697,14 @@ function req() {
     'Requests',
     n ? n + ' new' : 'Nothing new',
     '<div class="nar">' +
+      offNote(1) +
       (l.length
         ? l
             .slice(0, 80)
             .map((x) => msgCard(x[0], x[1], 1))
             .join('')
         : '<div class="empty">Late, absent and other messages from employees show here.</div>') +
+      (isUltra() && l.length ? '<button class="btn s d" data-a="m-wipe" style="margin-top:8px">Delete all history</button>' : '') +
       '</div>',
     '',
   ];
@@ -2863,7 +2962,9 @@ function call() {
   return [
     'Message admin',
     '',
-    '<div class="nar"><div class="kinds">' +
+    '<div class="nar">' +
+      offNote(0) +
+      '<div class="kinds">' +
       Object.keys(KIND)
         .map((k) => '<button data-a="kind" data-v="' + k + '"' + (U.kind === k ? ' class="on"' : '') + '>' + k + '</button>')
         .join('') +
@@ -2883,7 +2984,7 @@ function call() {
       (q ? 'Your message' : 'Reason (optional)') +
       '" aria-label="Message"></textarea><button class="btn p f" style="margin:10px 0 6px" data-a="send">Send to admin</button>' +
       (l.length
-        ? '<div class="sec">Sent</div>' +
+        ? '<div class="sec">Your messages</div>' +
           l
             .slice(0, 20)
             .map((x) => msgCard(x[0], x[1], 0))
@@ -2972,6 +3073,17 @@ function confirm2(title, text, ok, go) {
   ]);
   ask.go = go;
 }
+// public policy pages, linked from sign-in and Settings
+const policyLinks = () =>
+  '<nav class="pol" aria-label="Privacy and terms">' +
+  [
+    ['privacy-policy', 'Privacy policy'],
+    ['terms', 'Terms of service'],
+    ['delete-data', 'Delete my data'],
+  ]
+    .map((x) => '<a href="https://castelmei.com/Shifter/' + x[0] + '" target="_blank" rel="noopener">' + x[1] + '</a>')
+    .join('') +
+  '</nav>';
 function settings() {
   const s = Sync.state(),
     ad = U.view === 'admin' && isAdmin(),
@@ -3067,6 +3179,9 @@ function settings() {
             )
             .join('') +
           '<div class="row"><button class="btn s" data-a="k-add">Add hourly task</button><button class="btn s" data-a="k-addd">Add daily task</button></div>') +
+      '<div class="sec">Privacy and terms</div><div class="card">' +
+      policyLinks() +
+      '</div>' +
       (Sync.portal
         ? '<p class="mut sm" style="margin:4px 2px 0">Version ' +
           String(Sync.portal.ver).replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5') +
@@ -3373,6 +3488,14 @@ async function dl(name, blob) {
     } catch (e) {
       toast(e && e.code === 'declined' ? 'Cancelled' : 'Could not save here');
     }
+    return;
+  }
+  // inside an app made with instApped: hand the file straight to Android, which puts it in Downloads and says so
+  if (window.CastelApp && CastelApp.saveBase64File) {
+    const r = new FileReader();
+    r.onload = () => CastelApp.saveBase64File(r.result, name);
+    r.onerror = () => toast('Could not save here');
+    r.readAsDataURL(blob);
     return;
   }
   const a = document.createElement('a');
@@ -3726,6 +3849,7 @@ function login() {
     (step
       ? '<button class="btn s" type="button" data-a="l-back" style="justify-self:center">Back</button>'
       : '<p class="sm">First time, or forgot your password? Ask an admin for the starting password.</p>') +
+    policyLinks() +
     '</form></div>';
   if (!step) setMode(me.mode || 'emp');
   if (wide()) $(step ? 'l1' : me.last ? 'lp' : 'li').focus();
@@ -4517,6 +4641,14 @@ const Sync = {
       const R = (o && o[c]) || {},
         L = db[c];
       Object.keys(R).forEach((k) => {
+        if (c === 'msgs' && L[k] && !L[k].v !== !R[k].v) {
+          // a deleted message stays deleted, even if another device changed it later
+          if (L[k].v) {
+            L[k] = R[k];
+            ch = true;
+          } else if (R[k].u >= L[k].u) L[k] = { v: null, u: R[k].u + 1 };
+          return;
+        }
         if (!L[k] || R[k].u > L[k].u) {
           const was = L[k];
           L[k] = R[k];
@@ -4574,6 +4706,50 @@ const Sync = {
     await this.run(true);
     this.first = false;
   },
+  // replace the data branch's past with one fresh commit of what is there now, so deleted messages are not in older versions
+  async squash() {
+    const ask = async (p, method, body) => {
+      const r = await this.api(p, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (!r.ok) throw Error('GitHub answered ' + r.status);
+      return r.json();
+    };
+    for (let i = 0; i < 6; i++) {
+      const head = (await ask('/git/ref/heads/shifter-data')).object.sha,
+        tree = (await ask('/git/commits/' + head)).tree.sha,
+        c = await ask('/git/commits', 'POST', { message: 'Shifter data', tree, parents: [] });
+      if ((await ask('/git/ref/heads/shifter-data')).object.sha !== head) continue; // someone just saved: start from theirs
+      await ask('/git/refs/heads/shifter-data', 'PATCH', { sha: c.sha, force: true });
+      this.etag = '';
+      return;
+    }
+    throw Error('GitHub is busy');
+  },
+  sent(m) {
+    return !!this.portal && m.at <= (me.sentTo || 0);
+  },
+  // the refresh button: connect if needed, fetch everything, and load a new version if there is one
+  async refresh() {
+    if (!this.portal) return 'Refreshed';
+    if (!this.tok) await this.start();
+    else {
+      this.etag = '';
+      await this.settled();
+    }
+    try {
+      const r = await fetch(this.portal.base + 'version.txt?t=' + Date.now(), { cache: 'no-store' }),
+        v = r.ok ? (await r.text()).trim() : '';
+      if (/^\d{14}$/.test(v) && v > this.portal.ver && !this.typing() && !(this.dirty.size && this.tok)) {
+        setTimeout(() => location.reload(), 700);
+        return 'Updating Shifter…';
+      }
+    } catch (e) {}
+    if (me.csats && (get('meta', 'roster') || {}).src === 'csats') await Csats.pull().catch(() => {});
+    return this.st === 'live'
+      ? 'Up to date'
+      : this.st === 'none'
+        ? 'Not connected yet, so only this device was refreshed'
+        : this.err || 'No connection';
+  },
   async settled() {
     if (this.busy) {
       while (this.busy) await new Promise((r) => setTimeout(r, 120));
@@ -4625,6 +4801,7 @@ const Sync = {
     }
     this.busy = true;
     let ch = false;
+    const t0 = Date.now();
     try {
       const D = 'shifter-data',
         r = await this.api('/commits/' + D, {
@@ -4674,6 +4851,20 @@ const Sync = {
         me.synced = 1;
         saveMe();
       }
+      if (!this.dirty.has('msgs')) {
+        // everything written before this round is now with the admins
+        const wait = list('msgs').some((x) => !this.sent(x[1]));
+        me.sentTo = t0;
+        if (wait) {
+          ch = true;
+          saveMe();
+        }
+      }
+      if (me.purge && !this.dirty.size) {
+        await this.squash();
+        delete me.purge;
+        saveMe();
+      }
       migrate();
       still();
     } catch (e) {
@@ -4693,7 +4884,8 @@ const Sync = {
   },
   typing() {
     const a = document.activeElement;
-    return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q';
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    return [...document.querySelectorAll('main textarea')].some((x) => x.value); // half-written text is never thrown away
   },
   async connect(tok) {
     const r = await this.api('', {}, tok);
@@ -4852,6 +5044,33 @@ const A = {
       },
       1,
     ),
+  'm-del': (v) => {
+    const m = get('msgs', v);
+    if (!m || !isUltra()) return;
+    confirm2(
+      'Delete this message for good?',
+      person(m.from).name +
+        ', ' +
+        m.type +
+        (m.date ? ', ' + fd(m.date) : '') +
+        '. It disappears from every device, including the employee’s, and can’t be brought back.',
+      'Delete for good',
+      () => eraseMsgs([v]),
+    );
+  },
+  'm-wipe': () => {
+    const l = list('msgs').map((x) => x[0]);
+    if (!l.length || !isUltra()) return;
+    confirm2(
+      'Delete all history?',
+      (l.length === 1 ? '1 message' : 'All ' + l.length + ' messages') +
+        ' and replies' +
+        (newMsgs() ? ', including ' + newMsgs() + ' you haven’t answered,' : '') +
+        ' disappear from every device and can’t be brought back.',
+      'Delete all for good',
+      () => eraseMsgs(l),
+    );
+  },
   'm-mark': (v) => {
     const m = get('msgs', v);
     put(
@@ -4962,7 +5181,29 @@ const A = {
     U.md = '';
     askNote();
     render();
-    toast('Sent to admin');
+    // say "sent" only once it really left this device
+    if (!Sync.tok) {
+      toast('Not sent yet. Shifter isn’t connected, so tell your admin another way for now.');
+      return;
+    }
+    toast('Sending…');
+    const end = Date.now() + 15000;
+    (async () => {
+      while (!Sync.sent(m) && Date.now() < end && Sync.st !== 'err') {
+        await Sync.settled();
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      toast(Sync.sent(m) ? 'Sent to admin' : 'Not sent yet. It goes out by itself when you’re back online.');
+      if (!Sync.typing()) render();
+    })();
+  },
+  sync: async (v, b) => {
+    if (b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    const t = await Sync.refresh();
+    b.classList.remove('spin');
+    if (!Sync.typing()) render();
+    toast(t);
   },
   'n-add': () => {
     const t = $('nt').value.trim(),
@@ -5370,8 +5611,18 @@ async function boot() {
   if (Sync.portal) {
     const again = () => {
       if (document.hidden) return;
-      if (Sync.st === 'err' && !Sync.tok) Sync.start();
-      else Sync.run();
+      if (Sync.tok) {
+        Sync.run();
+        return;
+      }
+      // not connected yet: notice by itself when an admin connects
+      const was = Sync.st;
+      Sync.start().then(() => {
+        if (Sync.st !== was && me.who && !Sync.typing()) {
+          render();
+          reSheet();
+        }
+      });
     };
     setInterval(again, 25000);
     const cs = () => {
