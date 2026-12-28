@@ -218,12 +218,19 @@ const offNote = (ad) => {
           ? 'Shifter isn’t connected yet, so messages and changes from other devices can’t reach you.' +
             (isUltra() ? '' : ' Ask an ultra admin to connect it.')
           : 'Shifter isn’t connected yet, so messages can’t reach your admin. They go out by themselves once it is.'
-        : 'No connection right now. ' + (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
+        : Sync.st === 'local'
+          ? 'Connecting to the shared data…'
+          : Sync.err && !/^No connection/.test(Sync.err)
+            ? 'Not syncing: ' + esc(Sync.err)
+            : 'No connection right now. ' +
+              (ad ? 'New messages show when you’re back online.' : 'Messages go out when you’re back online.');
   return (
     '<div class="off"><span>' +
     t +
     '</span>' +
-    (ad && none && Sync.portal && isUltra() ? '<button class="btn s" data-a="more">Connect</button>' : '') +
+    (ad && (none || (Sync.st === 'err' && !/^No connection/.test(Sync.err))) && Sync.portal && isUltra()
+      ? '<button class="btn s" data-a="more">Connect</button>'
+      : '') +
     '</div>'
   );
 };

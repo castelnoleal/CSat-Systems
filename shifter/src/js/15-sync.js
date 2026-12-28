@@ -20,7 +20,9 @@ const Sync = {
               'Not connected yet',
               'Choose your CSatS.html file, or paste the CSat-Systems token. Do it once and every portal connects by itself.',
             ]
-          : ['Not syncing', this.err || 'Trying again…'];
+          : this.st === 'local'
+            ? ['Connecting…', 'Getting the shared data. This can take a moment on a slow connection.']
+            : ['Not syncing', this.err || 'Trying again…'];
   },
   async k() {
     return (
@@ -52,13 +54,36 @@ const Sync = {
       z = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await this.k(), b.subarray(12));
     return JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
   },
+  // no request may wait forever: a stalled one would keep every later sync waiting too
+  async get(url, o, ms) {
+    const c = new AbortController(),
+      t = setTimeout(() => c.abort(), ms || 25000);
+    try {
+      const r = await fetch(url, Object.assign({ cache: 'no-store', signal: c.signal }, o)),
+        b = [204, 304].includes(r.status) ? null : await r.arrayBuffer();
+      return new Response(b, { status: r.status, headers: r.headers });
+    } finally {
+      clearTimeout(t);
+    }
+  },
+  // the notice on screen follows the real state, also when it changes a while after opening
+  shown: '',
+  tell() {
+    const now = this.st + this.err,
+      tk = $('tok');
+    if (now === this.shown || !me.who || this.typing() || (tk && tk.value)) return;
+    this.shown = now;
+    render();
+    if (sheetFn === settings) reSheet();
+  },
   api(p, o, tok) {
     o = o || {};
-    return fetch(
+    return this.get(
       this.portal.api + '/repos/' + this.portal.repo + p,
       Object.assign({ cache: 'no-store' }, o, {
         headers: Object.assign({ Authorization: 'Bearer ' + (tok || this.tok), Accept: 'application/vnd.github+json' }, o.headers),
       }),
+      o.method ? 90000 : 25000,
     );
   },
   async file(p, ref) {
@@ -134,7 +159,7 @@ const Sync = {
     if (!this.portal) return;
     this.first = true;
     try {
-      const r = await fetch(this.portal.base + 'config.enc?t=' + Date.now(), { cache: 'no-store' });
+      const r = await this.get(this.portal.base + 'config.enc?t=' + Date.now());
       if (r.ok) {
         const j = await this.dec(await r.arrayBuffer());
         this.tok = j.token;
@@ -142,10 +167,12 @@ const Sync = {
     } catch (e) {
       this.st = 'err';
       this.err = 'No connection. Trying again.';
+      this.tell();
       return;
     }
     if (!this.tok) {
       this.st = 'none';
+      this.tell();
       return;
     }
     await this.run(true);
@@ -347,10 +374,13 @@ const Sync = {
       still();
     } catch (e) {
       this.st = 'err';
-      this.err = /fetch|network/i.test(e.message) ? 'No connection. Changes are kept here and sent when you are back online.' : e.message;
+      this.err = /fetch|network|abort/i.test(e.message)
+        ? 'No connection. Changes are kept here and sent when you are back online.'
+        : e.message;
       this.head = this.etag = '';
     }
     this.busy = false;
+    this.tell();
     if (ch && me.who && !this.typing()) {
       render();
       reSheet();
