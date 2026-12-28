@@ -241,6 +241,11 @@ const Csats = {
           coach: v.tl || v.coach || '',
           site: v.location || '',
           lob: v.lob || '',
+          mail: v.email || '',
+          dept: v.department || '',
+          wave: v.wave || '',
+          job: v.role || '',
+          group: /^(production|leave|training)$/i.test(v.group || '') ? v.group : '',
           off: /offboard/i.test(v.group || '') || v.deleted === true,
         });
         return;
@@ -270,19 +275,21 @@ const Csats = {
           r = role(id);
         if (v.off) {
           if (w && !r.role && !r.access && !used.has(id)) {
-            ch.push(['people', id, null]);
+            ch.push(['people', id, null], ['meta', 'off:' + low(v.eid), { at: Csats.last() || Date.now() }]);
             gone++;
           }
           return;
         }
         n++;
         const x = Object.assign({}, w, { eid: w ? w.eid || v.eid : v.eid, name: v.name });
-        ['coach', 'site', 'lob'].forEach((k) => {
-          if (v[k]) x[k] = v[k];
+        ['coach', 'site', 'lob', 'mail', 'dept', 'wave', 'job', 'group'].forEach((k) => {
+          if (v[k]) x[k] = String(v[k]);
         });
-        if (!w || ['name', 'coach', 'site', 'lob'].some((k) => (w[k] || '') !== (x[k] || ''))) {
+        const diff = (l) => l.some((k) => (w[k] || '') !== (x[k] || ''));
+        if (!w || diff(['name', 'coach', 'site', 'lob', 'mail', 'dept', 'wave', 'job', 'group'])) {
           ch.push(['people', id, x]);
-          w ? up++ : nw++;
+          if (!w) nw++;
+          else if (diff(['name', 'coach', 'site', 'lob'])) up++;
         }
       });
     return { ch, nw, up, gone, n };

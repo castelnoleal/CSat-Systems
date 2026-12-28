@@ -22,6 +22,7 @@ const I = (n) =>
     chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
     find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>',
     out: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/>',
     sync: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4.500H15"/>',
     more: '<path d="M5 7h14M5 12h14M5 17h14"/>',
     l: '<path d="M14 6l-6 6 6 6"/>',

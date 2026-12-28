@@ -26,21 +26,22 @@ const problems = [];
 page.on('pageerror', (e) => problems.push(e.message));
 page.setDefaultTimeout(15000);
 const must = (ok, what) => { if (!ok) throw Error(what); console.log('ok', what); };
-const signIn = async (id, pw, mode, fresh) => {
+const signIn = async (id, pw, mode) => {
   await page.click(`[data-a=l-mode][data-v=${mode}]`);
   await page.fill('#li', id);
   await page.fill('#lp', pw);
   await page.click('#lf [type=submit]');
-  if (fresh) { await page.waitForSelector('#l1'); await page.fill('#l1', fresh); await page.fill('#l2', fresh); await page.click('#lf [type=submit]'); }
   await page.waitForSelector('#tabs button', { state: 'visible' });
   await page.waitForTimeout(300);
 };
 try {
   await page.goto(pathToFileURL(file).href);
   await page.waitForSelector('#intro', { state: 'detached' });
-  await signIn('A1', 'start', 'admin', 'sample-pw');
+  await signIn('A1', 'start', 'admin');
   must((await page.locator('.tile').count()) >= 5, 'admin home opens');
   for (const tab of ['sched', 'tasks', 'req', 'ppl', 'main']) { await page.click(`#tabs [data-v=${tab}]`); await page.waitForTimeout(150); }
+  await page.click('.tile:has-text("Admin control")');
+  must((await page.locator('#main .res').count()) >= 2, 'admin control lists people');
   await page.click('#tabs [data-v=sched]');
   await page.click('[data-a=edit] >> nth=0');
   await page.click('.pk button >> nth=1');
@@ -50,11 +51,12 @@ try {
   await page.click('[data-a=export]');
   await page.waitForSelector('#pv canvas');
   must(true, 'the schedule picture is drawn');
+  must((await page.evaluate(async () => (await __S.makeXlsx([['Workloads', __S.taskCells()]])).length)) > 1000, 'an Excel file is made');
   await page.click('.sheet [data-a=close] >> nth=0');
   await page.waitForTimeout(300);
   await page.click('[data-a=more]');
   await page.click('[data-a=out]');
-  await signIn('B2', 'start', 'emp', 'sample-pw2');
+  await signIn('B2', 'start', 'emp');
   must(!(await page.isVisible('#view')), 'an employee gets no admin side');
   for (const tab of ['week', 'notes', 'call', 'home']) { await page.click(`#tabs [data-v=${tab}]`); await page.waitForTimeout(150); }
   must((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, 'fits a phone screen');

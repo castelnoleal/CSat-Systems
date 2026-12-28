@@ -151,6 +151,20 @@ const Sync = {
     await this.run(true);
     this.first = false;
   },
+  async sealBytes(u8) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)),
+      c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.k(), u8)),
+      b = new Uint8Array(12 + c.length);
+    b.set(iv);
+    b.set(c, 12);
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  },
+  async openBytes(buf) {
+    const b = new Uint8Array(buf);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await this.k(), b.subarray(12)));
+  },
   // replace the data branch's past with one fresh commit of what is there now, so deleted messages are not in older versions
   async squash() {
     const ask = async (p, method, body) => {
@@ -304,6 +318,25 @@ const Sync = {
           ch = true;
           saveMe();
         }
+      }
+      applyReset();
+      if (me.srcUp) {
+        // the roster workbook itself, for the Excel export on other devices
+        const b = await kv('readonly', (s) => s.get('book'));
+        if (b && b.buf) {
+          const p = '/contents/data/roster-file.enc',
+            l = await this.api('/contents/data?ref=' + D),
+            sha = l.ok ? ((await l.json()).find((x) => x.name === 'roster-file.enc') || {}).sha : undefined,
+            w = await this.api(p, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: 'Shifter: roster file', branch: D, content: await this.sealBytes(b.buf), sha }),
+            });
+          if (!w.ok) throw Error('GitHub answered ' + w.status);
+          this.etag = '';
+        }
+        delete me.srcUp;
+        saveMe();
       }
       if (me.purge && !this.dirty.size) {
         await this.squash();

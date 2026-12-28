@@ -52,11 +52,16 @@ async function boot() {
     seed();
     save(Object.keys(GROUP));
   }
+  applyReset();
+  await Owner.check();
   if (!Sync.portal) migrate();
   await Promise.race([Sync.start(), new Promise((r) => setTimeout(r, 6000))]);
   if (Sync.st === 'none') migrate();
-  resume();
-  render();
+  if (Owner.ok) openOwner();
+  else {
+    resume();
+    render();
+  }
   setInterval(tick, 5000);
   setInterval(() => {
     if (me.who && (U.tab === 'home' || U.tab === 'main') && !Sync.typing() && !$('ov')) render();
@@ -97,6 +102,10 @@ window.__S = {
     return my;
   },
   setPw,
+  Book,
+  makeXlsx,
+  schedCells,
+  taskCells,
   U,
   db,
   get,

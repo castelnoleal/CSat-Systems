@@ -104,7 +104,7 @@ function rosterRows(sheets) {
         name = g('name');
       if (!name) return;
       if (!id || !/\d/.test(id)) {
-        skip++;
+        if (!/^offboard/i.test(s.name || '')) skip++;
         return;
       }
       if (/^offboard/i.test(s.name || '')) {
@@ -124,6 +124,11 @@ function rosterRows(sheets) {
       if (g('full')) v.full = g('full');
       if (rd.length) v.rd = rd;
       out[id] = v;
+      ['mail', 'dept', 'wave', 'job'].forEach((k) => {
+        const x = g(k === 'mail' ? 'email' : k);
+        if (x) v[k] = x;
+      });
+      if (/^(production|leave|training)$/i.test(s.name || '')) v.group = s.name.trim();
       extra[id] = [/^(production|leave|training)$/i.test(s.name || '') ? s.name.trim() : '', g('email'), g('dept'), g('wave'), g('job')];
     });
   });
@@ -155,7 +160,12 @@ async function uploadRoster(file) {
         );
       if (same(w) !== same(out[id])) {
         ch.push(['people', id, out[id]]);
-        w ? up++ : nw++;
+        if (!w) nw++;
+        else if (
+          ['name', 'coach', 'site', 'lob', 'full'].some((k) => (w[k] || '') !== (out[id][k] || '')) ||
+          String(w.rd || '') !== String(out[id].rd || '')
+        )
+          up++;
       }
     });
     const used = new Set(list('shifts').map((x) => x[0].slice(0, x[0].lastIndexOf('|'))));
@@ -193,6 +203,7 @@ async function uploadRoster(file) {
           ch.push(['meta', 'rosterOut', { at, by: person(me.who).name, file: file.name, rows, off }]);
         }
         put(ch);
+        if (/\.xlsx$/i.test(file.name)) Book.keep(file, at).catch(() => {});
         render();
         if (!shared) toast('Employee list updated');
         else if (!me.csats) toast('Updated here. CSatS gets it when a linked device opens Shifter.');

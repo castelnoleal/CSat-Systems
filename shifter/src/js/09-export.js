@@ -40,9 +40,8 @@ const pT = (c) => (!c ? '' : work(c) ? T(c.s) + ' - ' + T(c.e) : txt(c)),
   hd = (d) => DOW[dow(d)] + ' ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(8),
   rdT = (p) => p.rd.map((i) => DOW[i]).join(' - '),
   HOLK = (c) => c && (c.k === 'NY' || c.k === 'HOL');
-function schedPic() {
-  const ps = team().filter((p) => !U.role || p.role === U.role),
-    w = week(),
+function schedCells(ps) {
+  const w = week(),
     night = (s) => (s + 720) % 1440,
     usual = ps.map((p) => {
       const n = {};
@@ -100,10 +99,13 @@ function schedPic() {
       C.push({ x: w1 + w2 + j * cw, y, w: cw, t: pT(c), bg: bg(c, i) });
     });
   });
-  return paint(w1 + w2 + cw * 7, RH * (ps.length + 1), C);
+  return [w1 + w2 + cw * 7, RH * (ps.length + 1), C];
 }
+const shown = () => team().filter((p) => !U.role || p.role === U.role),
+  schedPic = () => paint(...schedCells(shown())),
+  taskPic = () => paint(...taskCells());
 const tT = (a) => (!a ? '' : a.x ? 'X' : person(a.p).nick);
-function taskPic() {
+function taskCells() {
   const L = tasks()
       .map((t) => ({ t, c: week().filter((d) => runs(t, d)) }))
       .filter((x) => x.c.length),
@@ -139,7 +141,7 @@ function taskPic() {
     });
     y += RH * (t.len + 1);
   });
-  return paint(W, Math.max(y, RH), C);
+  return [W, Math.max(y, RH), C];
 }
 const csv = (rows) =>
   new Blob(
@@ -304,6 +306,9 @@ async function dl(name, blob) {
 }
 const png = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(Error('too large'))), 'image/png')),
   fonts = () => Promise.all(['400', '700'].map((w) => document.fonts.load(w + ' 15px ShifterPic'))).catch(() => {});
+// file names follow the source files: What_ePerformax_MM.DD.YYYY
+const md = (d) => d.slice(5, 7) + '.' + d.slice(8) + '.' + d.slice(0, 4),
+  fileName = (what, ext, who) => what + '_' + (who || 'ePerformax') + '_' + md(U.wk) + '-' + md(add(U.wk, 6)) + '.' + ext;
 let ex = 'sched',
   exB = null;
 function exportSheet() {
@@ -319,8 +324,9 @@ function exportSheet() {
         ? '<label class="sw"><input type="checkbox" data-c="plain"' +
           (U.plain ? '' : ' checked') +
           '><span>A colour for each schedule</span></label>'
-        : ''),
-    '<button class="btn" data-a="ex-csv">CSV</button><button class="btn" data-a="ex-copy">Copy</button><button class="btn p" data-a="ex-png">Save picture</button>',
+        : '') +
+      '<button class="btn f" data-a="ro-x">Export the whole roster (Excel)</button>',
+    '<button class="btn p" style="flex-basis:100%" data-a="ex-png">Save picture</button><button class="btn" data-a="ex-xls">Excel</button><button class="btn" data-a="ex-csv">CSV</button><button class="btn" data-a="ex-copy">Copy</button>',
     1,
   ];
 }

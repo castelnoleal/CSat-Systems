@@ -1,4 +1,45 @@
-// sign in: EID and password. Everyone starts with the starting password (SHIFTER_SEED.first, kept encrypted) and chooses their own at the first sign-in
+// sign in: EID and password. Everyone starts with the starting password (SHIFTER_SEED.first, kept encrypted) and can choose their own in Settings.
+// A person without an 'auth' record uses the starting password, so resetting someone means removing that record.
+// RESET_AT: passwords chosen before this moment no longer count, on any device. Raise it to reset everyone in a release.
+const RESET_AT = 1798423308961;
+function applyReset() {
+  const old = Object.keys(db.auth).filter((k) => db.auth[k].v && db.auth[k].u < RESET_AT);
+  if (!old.length) return;
+  old.forEach((k) => (db.auth[k] = { v: null, u: RESET_AT }));
+  Sync.dirty.add('auth');
+  save(['auth']);
+  Sync.soon();
+}
+function resetPw(ids, who) {
+  put(ids.filter(canReset).map((id) => ['auth', id, null]));
+  if (live && live.owner) live.u = stamp(live.id);
+  render();
+  toast(
+    who +
+      ': password is ' +
+      SHIFTER_SEED.first +
+      ' again' +
+      (Sync.portal && Sync.st !== 'live' ? ' on this device. Others follow once connected.' : ''),
+  );
+}
+// the owner's own file carries a secret that opens Admin control without a password
+const Owner = {
+  ok: false,
+  async check() {
+    const s = Sync.portal && Sync.portal.owner;
+    if (!s || !SHIFTER_SEED.ownerKey) return;
+    this.ok = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))) === SHIFTER_SEED.ownerKey;
+  },
+};
+function openOwner() {
+  if (!Owner.ok) return;
+  live = { id: SHIFTER_SEED.owner, u: stamp(SHIFTER_SEED.owner), owner: 1 };
+  open(live.id);
+  U.view = my.view = 'admin';
+  U.tab = 'ctl';
+  saveMe();
+  render();
+}
 const b64 = (u) => btoa(String.fromCharCode(...u)),
   hash = async (pw, salt) => {
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -29,8 +70,7 @@ const pwBad = (id, a, b) =>
       : a !== b
         ? 'The two passwords don’t match.'
         : '';
-let step = null,
-  tries = 0,
+let tries = 0,
   waitT = 0;
 const field = (id, l, t, x) => {
   const pw = t === 'password';
@@ -76,37 +116,28 @@ function login() {
     '<div class="login" id="lg" data-mode="' +
     (me.mode || 'emp') +
     '"><form id="lf" novalidate>' +
-    (step
-      ? '<div><h1>Hi, ' +
-        esc(person(step).nick) +
-        '</h1><p style="margin-top:4px">Choose your own password to finish.</p></div>' +
-        field('l1', 'New password', 'password', 'autocomplete="new-password"') +
-        field('l2', 'Type it again', 'password', 'autocomplete="new-password"')
-      : '<div><h1><img src="/*ICON64*/" alt="" width="44" height="44" style="vertical-align:-10px;margin-right:9px">Shifter</h1><p style="margin-top:4px" id="lm"></p></div><div class="seg w" role="group" aria-label="Sign in as">' +
-        Object.keys(MODE)
-          .map((k) => '<button type="button" data-a="l-mode" data-v="' + k + '">' + MODE[k][0] + '</button>')
-          .join('') +
-        '</div>' +
-        field(
-          'li',
-          'EID',
-          'text',
-          'autocomplete="username" autocapitalize="characters" spellcheck="false" value="' + esc(me.last || '') + '"',
-        ) +
-        field('lp', 'Password', 'password', 'autocomplete="current-password"') +
-        '<label class="sw" style="min-height:0"><input type="checkbox" id="lk"' +
-        (wide() ? '' : ' checked') +
-        '><span>Keep me signed in on this device</span></label>') +
+    ('<div><h1><img src="/*ICON64*/" alt="" width="44" height="44" style="vertical-align:-10px;margin-right:9px">Shifter</h1><p style="margin-top:4px" id="lm"></p></div><div class="seg w" role="group" aria-label="Sign in as">' +
+      Object.keys(MODE)
+        .map((k) => '<button type="button" data-a="l-mode" data-v="' + k + '">' + MODE[k][0] + '</button>')
+        .join('') +
+      '</div>' +
+      field(
+        'li',
+        'EID',
+        'text',
+        'autocomplete="username" autocapitalize="characters" spellcheck="false" value="' + esc(me.last || '') + '"',
+      ) +
+      field('lp', 'Password', 'password', 'autocomplete="current-password"') +
+      '<label class="sw" style="min-height:0"><input type="checkbox" id="lk"' +
+      (wide() ? '' : ' checked') +
+      '><span>Keep me signed in on this device</span></label>') +
     '<p class="er" id="le" role="alert"></p><button class="btn p f" type="submit">' +
-    (step ? 'Save and open Shifter' : 'Sign in') +
-    '</button>' +
-    (step
-      ? '<button class="btn s" type="button" data-a="l-back" style="justify-self:center">Back</button>'
-      : '<p class="sm">First time, or forgot your password? Ask an admin for the starting password.</p>') +
+    'Sign in</button><p class="sm">First time, or forgot your password? Ask an admin.</p>' +
+    (Owner.ok ? '<button class="btn s" type="button" data-a="own" style="justify-self:center">Open Admin control</button>' : '') +
     policyLinks() +
     '</form></div>';
-  if (!step) setMode(me.mode || 'emp');
-  if (wide()) $(step ? 'l1' : me.last ? 'lp' : 'li').focus();
+  setMode(me.mode || 'emp');
+  if (wide()) $(me.last ? 'lp' : 'li').focus();
 }
 const lerr = (t) => {
   $('le').textContent = t;
@@ -119,19 +150,6 @@ const lerr = (t) => {
 async function submitLogin() {
   const b = document.querySelector('#lf [type=submit]');
   if (b.disabled) return;
-  if (step) {
-    const e = pwBad(step, $('l1').value, $('l2').value);
-    if (e) {
-      lerr(e);
-      return;
-    }
-    b.disabled = true;
-    const id = step;
-    await setPw(id, $('l1').value);
-    step = null;
-    enter(id, login.keep);
-    return;
-  }
   const v = low($('li').value).replace(/\s/g, ''),
     pw = $('lp').value;
   if (!v || !pw) {
@@ -148,10 +166,6 @@ async function submitLogin() {
     if (Sync.portal && Sync.st !== 'none') {
       if (Sync.tok) await Promise.race([Sync.settled(), new Promise((r) => setTimeout(r, 7000))]);
       else await Sync.start();
-      if (Sync.st !== 'live' && Sync.st !== 'none' && !me.synced) {
-        lerr('Connect to the internet for the first sign-in on this device.');
-        return;
-      }
     }
     const hit = list('people').find((x) => low(x[1].eid) === v),
       ok = (await checkPw(hit ? hit[0] : '-', pw)) && hit;
@@ -170,12 +184,6 @@ async function submitLogin() {
     }
     login.keep = $('lk').checked;
     me.last = hit[1].eid;
-    if (!get('auth', hit[0])) {
-      step = hit[0];
-      snd('flip');
-      login();
-      return;
-    }
     enter(hit[0], login.keep);
   } catch (e) {
     lerr('Sign-in did not work: ' + e.message);
@@ -222,7 +230,7 @@ function resume() {
     try {
       s = JSON.parse(sessionStorage.getItem('shifter'));
     } catch (e) {}
-  if (s && get('people', s.id) && get('auth', s.id) && stamp(s.id) === s.u) {
+  if (s && get('people', s.id) && stamp(s.id) === s.u) {
     live = s;
     open(s.id);
   } else me.who = '';
@@ -231,7 +239,6 @@ function signOut(why) {
   me.who = '';
   me.sess = live = null;
   my = blank();
-  step = null;
   try {
     sessionStorage.removeItem('shifter');
   } catch (e) {}
@@ -245,7 +252,8 @@ function signOut(why) {
   if (why) toast(why);
 }
 const still = () => {
-  if (live && (!get('people', live.id) || stamp(live.id) !== live.u)) signOut('Your password was changed. Please sign in again.');
+  if (live && !live.owner && (!get('people', live.id) || stamp(live.id) !== live.u))
+    signOut('Your password was changed. Please sign in again.');
 };
 function changePw() {
   sheet(() => [

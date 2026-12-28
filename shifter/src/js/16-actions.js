@@ -218,15 +218,7 @@ const A = {
     closeSheet();
     render();
   },
-  'p-reset': () => {
-    const id = pe,
-      n = person(id).nick;
-    confirm2('Reset ' + n + '’s password?', n + ' will sign in with ' + SHIFTER_SEED.first + ' and choose a new password.', 'Reset', () => {
-      if (!canReset(id)) return;
-      put([['auth', id, null]]);
-      toast('Password reset to ' + SHIFTER_SEED.first);
-    });
-  },
+  'p-reset': () => A['ct-one'](pe),
   'p-save': () => {
     const n = $('pn').value.trim(),
       p = person(pe),
@@ -338,8 +330,8 @@ const A = {
     openExport();
   },
   'ex-png': async () =>
-    dl((ex === 'sched' ? 'Schedule ' : 'Tasks ') + U.wk + '.png', exB || (await png((ex === 'sched' ? schedPic : taskPic)()))),
-  'ex-csv': () => dl((ex === 'sched' ? 'Schedule ' : 'Tasks ') + U.wk + '.csv', csv(ex === 'sched' ? schedCsv() : taskCsv())),
+    dl(fileName(ex === 'sched' ? 'Schedule' : 'Workloads', 'png'), exB || (await png((ex === 'sched' ? schedPic : taskPic)()))),
+  'ex-csv': () => dl(fileName(ex === 'sched' ? 'Schedule' : 'Workloads', 'csv'), csv(ex === 'sched' ? schedCsv() : taskCsv())),
   'ex-copy': async () => {
     try {
       if (!exB) throw 0;
@@ -354,10 +346,57 @@ const A = {
   },
   'my-png': async () => {
     await fonts();
-    dl('My schedule ' + U.wk + '.png', await png(myPic()));
+    dl(fileName('Schedule', 'png', person(me.who).name), await png(myPic()));
   },
-  'my-csv': () => dl('My schedule ' + U.wk + '.csv', csv(myCsv())),
-  'my-ics': () => dl('My shifts ' + U.wk + '.ics', myIcs()),
+  'my-csv': () => dl(fileName('Schedule', 'csv', person(me.who).name), csv(myCsv())),
+  'my-ics': () => dl(fileName('Schedule', 'ics', person(me.who).name), myIcs()),
+  'my-xls': () => saveXlsx(fileName('Schedule', 'xlsx', person(me.who).name), [['Schedule', schedCells([person(me.who)])]]),
+  'ex-xls': () =>
+    saveXlsx(fileName('Schedule', 'xlsx'), [
+      ['Schedule', schedCells(shown())],
+      ['Workloads', taskCells()],
+    ]),
+  'ro-x': async (v, b) => {
+    if (!isAdmin() || b.disabled) return;
+    b.disabled = true;
+    toast('Preparing the roster…');
+    try {
+      const x = await Book.build();
+      await dl(x.name, new Blob([x.data], { type: XLSX }));
+    } catch (e) {
+      toast('Could not export the roster: ' + e.message);
+    }
+    b.disabled = false;
+  },
+  // ---- admin control
+  own: () => openOwner(),
+  'ct-one': (v) => {
+    const n = person(v).name;
+    if (!canReset(v)) return;
+    confirm2('Reset ' + n + '’s password?', 'They sign in with ' + SHIFTER_SEED.first + ' again, on any device.', 'Reset', () =>
+      resetPw([v], n),
+    );
+  },
+  'ct-all': () => {
+    const l = list('auth')
+      .map((x) => x[0])
+      .filter(canReset);
+    if (!isUltra() || !l.length) return;
+    confirm2(
+      'Reset everyone’s password?',
+      l.length + (l.length === 1 ? ' person goes' : ' people go') + ' back to ' + SHIFTER_SEED.first + ' and must sign in again.',
+      'Reset all',
+      () => resetPw(l, 'Everyone'),
+    );
+  },
+  'ct-copy': async () => {
+    try {
+      await navigator.clipboard.writeText(SHIFTER_SEED.code);
+      toast('Team code copied');
+    } catch (e) {
+      toast(SHIFTER_SEED.code);
+    }
+  },
   't-name': (v) =>
     ask('Name this shift', 'For example Openers', get('types', v).name, 'Save', (t) => {
       put([['types', v, Object.assign({}, get('types', v), { name: t })]]);
@@ -398,10 +437,6 @@ const A = {
     toast('Shifter now keeps its own list');
   },
   'pw-save': (v, b) => savePw(b),
-  'l-back': () => {
-    step = null;
-    login();
-  },
   'l-mode': setMode,
   eye: (v, b) => {
     const i = $(v),
@@ -519,7 +554,7 @@ document.addEventListener('click', (e) => {
   }
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && A[b.dataset.a]) {
-    if (!['l-back', 'l-mode', 'eye'].includes(b.dataset.a) && !me.who) return;
+    if (!['l-mode', 'eye', 'own'].includes(b.dataset.a) && !me.who) return;
     snd(SND[b.dataset.a] || 'tap');
     A[b.dataset.a](b.dataset.v, b);
   }

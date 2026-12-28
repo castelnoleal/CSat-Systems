@@ -1672,3 +1672,7 @@ table.k tbody th {
   width: max-content;
   max-width: min(420px, 92vw);
 }
+
+.sheet > footer {
+  flex-wrap: wrap;
+}

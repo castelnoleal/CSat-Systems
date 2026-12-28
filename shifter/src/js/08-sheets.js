@@ -118,7 +118,9 @@ function settings() {
       esc(p.name) +
       '</b><p class="mut sm" style="margin:2px 0 12px">EID ' +
       esc(p.eid) +
-      '</p><div class="row"><button class="btn s" data-a="pw-go">Change password</button><button class="btn s d" data-a="out">Sign out</button></div></div>' +
+      '</p><div class="row"><button class="btn s" data-a="pw-go">' +
+      (get('auth', me.who) ? 'Change password' : 'Choose your own password') +
+      '</button><button class="btn s d" data-a="out">Sign out</button></div></div>' +
       (!ad
         ? ''
         : '<div class="sec" >Shifts and colours</div>' +

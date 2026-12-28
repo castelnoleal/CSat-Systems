@@ -63,7 +63,8 @@ function render() {
   if (!boss) U.view = 'emp';
   const ad = U.view === 'admin',
     tabs = ad ? ATABS : ETABS;
-  if (!tabs.some((t) => t[0] === U.tab)) U.tab = tabs[0][0];
+  const ctl = ad && U.tab === 'ctl' && isUltra();
+  if (!ctl && !tabs.some((t) => t[0] === U.tab)) U.tab = tabs[0][0];
   $('view').hidden = !boss;
   $('view').innerHTML =
     '<div class="seg"><button data-a="view" data-v="admin"' +
@@ -80,7 +81,7 @@ function render() {
   }
   tabs.forEach((t, i) => {
     const b = N.children[i],
-      on = U.tab === t[0],
+      on = U.tab === t[0] || (ctl && t[0] === 'main'),
       n = t[0] === 'req' ? newMsgs() : t[0] === 'call' ? replies() : 0,
       d = b.querySelector('.bdg');
     b.classList.toggle('on', on);
@@ -88,7 +89,7 @@ function render() {
     if (d && +d.textContent !== n) d.remove();
     if (n && !b.querySelector('.bdg')) b.insertAdjacentHTML('beforeend', '<span class="bdg">' + n + '</span>');
   });
-  const S = { main: hub, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
+  const S = { main: hub, ctl: control, sched, tasks: taskTab, req, ppl, home, week: myWeek, notes, call }[U.tab];
   const [t, sub, html, btns] = S();
   $('top').innerHTML =
     '<div class="sp"><h1>' +
@@ -183,7 +184,8 @@ function hub() {
         'My schedule',
         s ? (s.on ? 'On shift until ' + T(s.c.e) : (s.d === t ? 'Today' : DOW[dow(s.d)]) + ', ' + T(s.c.s)) : 'Workforce mode',
       ) +
-      tile('export', '', 5, 'out', 'Save or share', 'Picture or CSV') +
+      tile('export', '', 5, 'out', 'Save or share', 'Picture, Excel or CSV') +
+      (isUltra() ? tile('go', 'ctl', 2, 'lock', 'Admin control', 'Reset passwords') : '') +
       '</div>',
   ];
 }
@@ -639,6 +641,52 @@ function req() {
   ];
 }
 
+// ---- admin: control. Reset anyone's password; opens without a password from the owner's own file
+function control() {
+  const q = low(U.q),
+    own = list('auth').map((x) => x[0]),
+    base = q
+      ? findP(q, new Set())
+      : list('roles')
+          .filter((x) => (x[1].role || x[1].access) && get('people', x[0]))
+          .map((x) => person(x[0]))
+          .concat(own.filter((id) => !(role(id).role || role(id).access) && get('people', id)).map(person))
+          .sort(byOrd),
+    row = (p) =>
+      '<div class="res"><div><b>' +
+      esc(p.name) +
+      '</b><small>' +
+      esc(p.eid || 'EID needed') +
+      ' · ' +
+      (get('auth', p.id) ? 'Own password' : 'Starting password') +
+      '</small></div>' +
+      (get('auth', p.id) && canReset(p.id) ? '<button class="btn s" data-a="ct-one" data-v="' + esc(p.id) + '">Reset</button>' : '') +
+      '</div>';
+  return [
+    'Admin control',
+    own.length
+      ? own.length + (own.length === 1 ? ' person uses' : ' people use') + ' their own password'
+      : 'Everyone uses the starting password',
+    '<div class="nar">' +
+      offNote(1) +
+      '<div class="card"><b>Starting password: ' +
+      esc(SHIFTER_SEED.first) +
+      '</b><p class="sm" style="margin:3px 0 12px">Everyone signs in with their EID and this password until they choose their own in Settings.</p><button class="btn s d" data-a="ct-all"' +
+      (own.some(canReset) ? '' : ' disabled') +
+      '>Reset everyone</button></div>' +
+      (SHIFTER_SEED.code
+        ? '<div class="card"><b>Team code: ' +
+          esc(SHIFTER_SEED.code) +
+          '</b><p class="sm" style="margin:3px 0 12px">The Play Store app asks for this once on each phone. Give it only to your team.</p><button class="btn s" data-a="ct-copy">Copy code</button></div>'
+        : '') +
+      '<div class="sec">Someone can’t sign in?</div>' +
+      search('Search all employees') +
+      base.map(row).join('') +
+      (base.length ? '' : '<div class="empty">No one matches “' + esc(U.q) + '”.</div>') +
+      '</div>',
+  ];
+}
+
 // ---- admin: people
 function ppl() {
   const q = low(U.q),
@@ -666,7 +714,7 @@ function ppl() {
       (m.src === 'csats'
         ? '<p class="sm" style="margin-bottom:10px">Shared with CSatS. Upload a roster in either app and the latest file is used in both.</p>'
         : '') +
-      '<button class="btn p" data-a="roster">Upload new roster</button>' +
+      '<div class="row"><button class="btn p" data-a="roster">Upload new roster</button><button class="btn" data-a="ro-x">Export Excel</button></div>' +
       (isAdmin() && Sync.portal && (Sync.tok || isUltra())
         ? '<div class="row" style="margin-top:10px">' +
           (me.csats
@@ -737,7 +785,7 @@ function personSheet() {
       '<button class="btn p" data-a="p-save">Done</button>',
   ];
 }
-const canReset = (id) => id !== me.who && person(id).eid && (isUltra() || (!role(id).access && isAdmin()));
+const canReset = (id) => (id !== me.who || (live && live.owner)) && person(id).eid && (isUltra() || (!role(id).access && isAdmin()));
 const setRole = (id, o, l) =>
   put([['roles', id, Object.assign({}, role(id), role(id).ord == null ? { ord: list('roles').length } : {}, o)]], l);
 
@@ -823,7 +871,7 @@ function myWeek() {
     '<div class="nar">' +
       wkBar() +
       week().map(dayRow).join('') +
-      '<div class="row n" style="margin-top:14px"><button class="btn p sp" data-a="my-png">Save as image</button><button class="btn sp" data-a="my-csv">Save CSV</button></div><button class="btn f" style="margin-top:9px" data-a="my-ics">Add to my phone’s calendar</button></div>',
+      '<div class="row n" style="margin-top:14px"><button class="btn p sp" data-a="my-png">Save as image</button><button class="btn sp" data-a="my-xls">Excel</button><button class="btn sp" data-a="my-csv">CSV</button></div><button class="btn f" style="margin-top:9px" data-a="my-ics">Add to my phone’s calendar</button></div>',
   ];
 }
 function notes() {
